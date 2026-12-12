@@ -15,6 +15,12 @@ const VIEWS = [
 const SECTIONS = { saving: "저축성지출", fixed: "고정지출", variable: "변동지출" };
 const MTYPES = { credit: "신용카드", debit: "체크카드", cash: "현금영수증", transfer: "계좌이체", point: "포인트", other: "기타" };
 const KINDS = ["입출금", "투자", "적금"];
+const OWNER_PALETTE = {
+  mint: ["민트", "#DDF3E6", "#2F8257"], pink: ["핑크", "#FCE1EA", "#B4506F"], sky: ["하늘", "#DDEEFC", "#3F78AE"],
+  lav: ["라벤더", "#E6DDF7", "#6B53A8"], peach: ["살구", "#FFE9D6", "#B0652A"], lemon: ["레몬", "#FFF3C4", "#8A6D0B"],
+  coral: ["코랄", "#FFDCD6", "#B5483A"], sage: ["세이지", "#E4EDDC", "#4E6B3A"], lilac: ["라일락", "#F1DDF5", "#8A4C9B"], gray: ["그레이", "#ECEAF1", "#5E5C70"],
+};
+const DEFAULT_OWNER_COLORS = ["mint", "pink", "sky"]; // 공용, 가구원1, 가구원2
 const PASTEL = ["#C9B6EF", "#F7B9CC", "#A9D3F5", "#A8E0BF", "#FFCFA3", "#FBE38E", "#D9C7F2", "#F9CFDA", "#BEE1F7", "#C5EBD3", "#FFDDBE", "#E8E2F1", "#F4D6B9", "#CFE3C1", "#E7C9E9"];
 
 // ───────────────────────── 도우미 ─────────────────────────
@@ -31,6 +37,13 @@ const acc = (id) => (M().accounts || {})[id];
 const accName = (id) => (acc(id) ? acc(id).name : "—");
 const meth = (id) => (M().methods || {})[id];
 const ownerCls = (o) => { const i = M().members.findIndex((m) => m.name === o); return o === "공용" ? "공용" : i >= 0 ? "m" + i : "gray"; };
+const ownerKeys = () => [{ key: "common", name: "공용", cls: "공용" }, ...M().members.map((m, i) => ({ key: m.id, name: m.name, cls: "m" + i }))];
+function ownerColor(key, i) { const c = (M().ownerColors || {})[key]; return OWNER_PALETTE[c] ? c : DEFAULT_OWNER_COLORS[i]; }
+function applyOwnerColors() {
+  if (!S || !S.master) return;
+  const root = document.documentElement.style;
+  ownerKeys().forEach((o, i) => { const [, bg, fg] = OWNER_PALETTE[ownerColor(o.key, i)]; root.setProperty(`--own-${o.cls}-bg`, bg); root.setProperty(`--own-${o.cls}-fg`, fg); });
+}
 const ownerChip = (o) => `<span class="chip ${ownerCls(o)}">${esc(o || "—")}</span>`;
 const owners = () => ["공용", ...M().members.map((m) => m.name)];
 const opt = (list, sel) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(sel) ? " selected" : ""}>${esc(t)}</option>`).join("");
@@ -62,7 +75,9 @@ function renderNow() {
   const fn = { dashboard, ledger, budget, assets, cards, yearlyView, settings }[ui.view === "yearly" ? "yearlyView" : ui.view] || dashboard;
   app.innerHTML = shell(fn());
   if (focus) { const el = document.querySelector(`[data-keep="${focus}"]`); if (el) el.focus(); }
+  applyOwnerColors();
   if (ui.unpaidOpen) unpaidModal();
+  if (ui.colorOpen) colorModal();
 }
 function shell(body) {
   const name = user.displayName || user.email;
@@ -70,7 +85,7 @@ function shell(body) {
   <header class="top"><div class="top-in">
     <div class="brand"><span class="dot"></span>우리집 가계부</div>
     <div class="month-nav"><button class="icon-btn" data-act="prevMonth" aria-label="이전 달">‹</button><b>${ymLabel(ui.ym)}</b><button class="icon-btn" data-act="nextMonth" aria-label="다음 달">›</button></div>
-    <div class="who">${esc(name)} ${isDemo ? `<button class="btn sm ghost" data-act="resetDemo">데모 초기화</button>` : `<button class="btn sm ghost" data-act="logout">로그아웃</button>`}</div>
+    <div class="who">${esc(name)} ${S && S.master ? `<button class="btn sm ghost" data-act="openColors">🎨 색상</button>` : ""}${isDemo ? `<button class="btn sm ghost" data-act="resetDemo">데모 초기화</button>` : `<button class="btn sm ghost" data-act="logout">로그아웃</button>`}</div>
   </div>
   <nav class="tabs">${VIEWS.map(([k, t]) => `<a href="#/${k}" class="${ui.view === k ? "on" : ""}">${t}</a>`).join("")}</nav></header>
   <div class="wrap">${body}</div>
@@ -403,7 +418,7 @@ function openModal(html, wide) {
   const f = $("#modal-root input:not([type=hidden]):not([type=checkbox]), #modal-root select");
   if (f && window.innerWidth > 700) f.focus();
 }
-function closeModal() { $("#modal-root").innerHTML = ""; modal = null; ui.unpaidOpen = false; }
+function closeModal() { $("#modal-root").innerHTML = ""; modal = null; ui.unpaidOpen = false; ui.colorOpen = false; }
 
 function entryModal(entry, isNew) {
   modal = { kind: "entry", e: { ...entry }, isNew, prevYm: isNew ? null : entry.date.slice(0, 7) };
@@ -538,6 +553,16 @@ function drawAccountModal() {
   </div><div class="actions"><button class="btn primary" type="submit">저장</button><button class="btn ghost" type="button" data-act="close">취소</button><span class="spacer"></span>${id ? `<button class="btn danger" type="button" data-act="delAccount">삭제</button>` : ""}</div></form>`);
 }
 
+function colorModal() {
+  ui.colorOpen = true;
+  const owners = ownerKeys();
+  openModal(`<h3>구분 색상 <button class="btn sm ghost" data-act="close">닫기</button></h3>
+  <p class="muted">공용·${owners.slice(1).map((o) => esc(o.name)).join("·")}을 구분하는 색이에요. 바꾸면 두 사람 화면에 함께 적용돼요.</p>
+  ${owners.map((o, i) => { const cur = ownerColor(o.key, i);
+    return `<div class="color-row"><div class="color-head"><span class="chip ${o.cls}">${esc(o.name)}</span><span class="muted">${OWNER_PALETTE[cur][0]}</span></div>
+    <div class="swatches">${Object.entries(OWNER_PALETTE).map(([k, [label, bg, fg]]) => `<button class="swatch ${k === cur ? "on" : ""}" style="background:${bg};color:${fg}" data-act="pickColor" data-owner="${o.key}" data-k="${k}" title="${label}" aria-label="${esc(o.name)} ${label}">${k === cur ? "✓" : ""}</button>`).join("")}</div></div>`; }).join("")}
+  <div class="actions"><button class="btn ghost" data-act="resetColors">기본 색으로</button></div>`);
+}
 function unpaidModal() {
   ui.unpaidOpen = true;
   const list = C.unpaidList(S);
@@ -579,6 +604,9 @@ document.addEventListener("click", async (ev) => {
       toast("결제완료 처리했어요"); return;
     }
     case "openUnpaid": return unpaidModal();
+    case "openColors": return colorModal();
+    case "pickColor": return run(store.setMaster(["ownerColors", d.owner], d.k));
+    case "resetColors": return run(store.setMaster(["ownerColors"], {}), "기본 색으로 되돌렸어요");
     case "payDeposit": {
       const a = acc(d.id), sv = a.savings || {};
       const day = String(Math.min(Number(sv.payDay) || 1, 28)).padStart(2, "0");
