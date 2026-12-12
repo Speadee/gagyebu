@@ -212,24 +212,25 @@ function ledger() {
 function incomeTable(title, sec, rows) {
   const total = rows.reduce((s, e) => s + Number(e.amount || 0), 0);
   return `<div class="card"><h3>${title} <span class="row"><b>${won(total)}원</b><button class="btn sm" data-act="newEntry" data-type="income" data-section="${sec}">+ 추가</button></span></h3>
-  ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>소분류</th><th>계좌</th><th>내용</th><th class="num">금액</th></tr></thead><tbody>
-  ${rows.map((e) => `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${esc(e.minor)}</td><td>${esc(accName(e.accountId))}</td><td>${esc(e.memo)}</td><td class="num">${won(e.amount)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">기록이 없어요</div>`}</div>`;
+  ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>소분류</th><th>계좌</th><th>내용</th><th class="num">금액</th><th></th></tr></thead><tbody>
+  ${rows.map((e) => `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${esc(e.minor)}</td><td>${esc(accName(e.accountId))}</td><td>${esc(e.memo)}</td><td class="num">${won(e.amount)}</td>${copyBtn(e)}</tr>`).join("")}</tbody></table></div>` : `<div class="empty">기록이 없어요</div>`}</div>`;
 }
+const copyBtn = (e) => `<td style="width:1%"><button class="btn sm ghost" data-act="copyEntry" data-ym="${e.date.slice(0, 7)}" data-id="${e.id}" title="이 내용으로 새 기록 만들기">복사</button></td>`;
 function expenseTable(title, sec, rows, budget) {
   const tot = rows.reduce((s, e) => s + C.consume(e), 0);
   let run = budget || 0;
   return `<div class="card" style="margin-top:14px"><h3>${title} <span class="row">${budget ? `<span class="muted">예산 ${won(budget)} · 남음 <b class="${budget - tot < 0 ? "neg" : ""}">${won(budget - tot)}</b></span>` : ""}<b>${won(tot)}원</b><button class="btn sm" data-act="newEntry" data-type="expense" data-section="${sec}">+ 추가</button></span></h3>
-  ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>구분(결제수단)</th><th>결제 계좌</th><th>대분류</th><th>소분류</th><th>내용</th><th class="num">결제금액</th><th class="num">할인</th><th class="num">미지급</th><th class="num">실지출</th>${budget ? `<th class="num">예산 잔액</th>` : ""}${sec === "saving" ? "<th>적립 계좌</th>" : ""}<th>비고</th></tr></thead><tbody>
+  ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>구분(결제수단)</th><th>결제 계좌</th><th>대분류</th><th>소분류</th><th>내용</th><th class="num">결제금액</th><th class="num">할인</th><th class="num">미지급</th><th class="num">실지출</th>${budget ? `<th class="num">예산 잔액</th>` : ""}${sec === "saving" ? "<th>적립 계좌</th>" : ""}<th>비고</th><th></th></tr></thead><tbody>
   ${rows.map((e) => { run -= C.consume(e); const m = meth(e.methodId);
     return `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${m ? esc(m.name) : "—"}</td><td>${esc(accName(e.accountId))}</td><td>${esc(e.major)}</td><td>${esc(e.minor)}</td><td>${esc(e.memo)}</td>
     <td class="num">${won(e.amount)}</td><td class="num">${e.discount ? won(e.discount) : ""}</td>
     <td class="num">${Number(e.unpaid) ? `<span class="c-peach">${won(e.unpaid)}</span> <button class="btn sm" data-act="clearUnpaid" data-ym="${ui.ym}" data-id="${e.id}" title="결제 완료 → 계좌에서 빠짐">결제완료</button>` : ""}</td>
-    <td class="num"><b>${won(C.consume(e))}</b></td>${budget ? `<td class="num ${run < 0 ? "neg" : ""}">${won(run)}</td>` : ""}${sec === "saving" ? `<td>${e.toId ? esc(accName(e.toId)) : '<span class="muted">—</span>'}</td>` : ""}<td class="muted">${esc(e.note)}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">기록이 없어요</div>`}</div>`;
+    <td class="num"><b>${won(C.consume(e))}</b></td>${budget ? `<td class="num ${run < 0 ? "neg" : ""}">${won(run)}</td>` : ""}${sec === "saving" ? `<td>${e.toId ? esc(accName(e.toId)) : '<span class="muted">—</span>'}</td>` : ""}<td class="muted">${esc(e.note)}</td>${copyBtn(e)}</tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">기록이 없어요</div>`}</div>`;
 }
 function transferTable(rows) {
   return `<div class="card" style="margin-top:14px"><h3>이체 (내 계좌끼리) <span class="row"><b>${won(rows.reduce((s, e) => s + Number(e.amount || 0), 0))}원</b><button class="btn sm" data-act="newEntry" data-type="transfer">+ 추가</button></span></h3>
-  ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>보낸 계좌</th><th>받은 계좌</th><th>내용</th><th class="num">금액</th></tr></thead><tbody>
-  ${rows.map((e) => `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${esc(accName(e.fromId))}</td><td>${esc(accName(e.toId))}</td><td>${esc(e.memo)}</td><td class="num">${won(e.amount)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">이체 기록이 없어요. 적금 납입·통장 간 이동은 여기에 기록하세요.</div>`}</div>`;
+  ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>보낸 계좌</th><th>받은 계좌</th><th>내용</th><th class="num">금액</th><th></th></tr></thead><tbody>
+  ${rows.map((e) => `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${esc(accName(e.fromId))}</td><td>${esc(accName(e.toId))}</td><td>${esc(e.memo)}</td><td class="num">${won(e.amount)}</td>${copyBtn(e)}</tr>`).join("")}</tbody></table></div>` : `<div class="empty">이체 기록이 없어요. 적금 납입·통장 간 이동은 여기에 기록하세요.</div>`}</div>`;
 }
 
 // ───────────────────────── 예산 ─────────────────────────
@@ -468,8 +469,10 @@ function drawEntryModal(errors = {}) {
     <div class="field full"><label>내용</label><input name="memo" value="${esc(e.memo)}" placeholder="예: 청년도약 납입, 생활비 충전"></div>
     <div class="field full help muted">적금 계좌로 보내면 '저축'으로, 적금에서 꺼내면 저축 감소로 집계돼요. 소비 통계에는 들어가지 않아요.</div>`;
   }
-  const html = `<form data-form="entry"><h3>${modal.isNew ? "새 기록" : "기록 수정"} ${typeSeg}</h3><div class="form">${body}</div>
-  <div class="actions"><button class="btn primary" type="submit">저장</button><button class="btn ghost" type="button" data-act="close">취소</button><span class="spacer"></span>${modal.isNew ? "" : `<button class="btn danger" type="button" data-act="delEntry">삭제</button>`}</div></form>`;
+  const recent = modal.isNew ? recentOfType(e.type) : [];
+  const recentSel = recent.length ? `<div class="field full" style="margin-bottom:6px"><label>최근 기록 불러오기 (선택하면 내용이 채워져요)</label><select data-mchange="copyFrom"><option value="">— 직접 입력 —</option>${recent.map((r) => { const label = e.type === "transfer" ? `${accName(r.fromId)} → ${accName(r.toId)}` : (r.memo || r.minor || ""); return `<option value="${esc(r.date.slice(0, 7))}|${esc(r.id)}">${md(r.date)} · ${esc(label)} · ${won(r.amount)}원${r.type === "expense" && meth(r.methodId) ? " · " + esc(meth(r.methodId).name) : ""}</option>`; }).join("")}</select></div>` : "";
+  const html = `<form data-form="entry"><h3>${modal.isNew ? "새 기록" : "기록 수정"} ${typeSeg}</h3>${recentSel}<div class="form">${body}</div>
+  <div class="actions"><button class="btn primary" type="submit">저장</button><button class="btn ghost" type="button" data-act="close">취소</button><span class="spacer"></span>${modal.isNew ? "" : `<button class="btn ghost" type="button" data-act="dupEntry">복사해서 새로 만들기</button><button class="btn danger" type="button" data-act="delEntry">삭제</button>`}</div></form>`;
   if ($("#modal-root .modal")) { $("#modal-root .modal").innerHTML = html; } else openModal(html);
 }
 function readEntryForm() {
@@ -506,6 +509,22 @@ function cleanEntry(e) {
   if (e.type === "expense") return { ...base, section: e.section || "variable", methodId: e.methodId, accountId: e.accountId, major: e.major, minor: e.minor, discount: e.discount || 0, unpaid: e.unpaid || 0, note: e.note || "", ...(e.section === "saving" && e.toId ? { toId: e.toId } : {}) };
   if (e.type === "income") return { ...base, section: e.section || "fixed", major: "수입", minor: e.minor, accountId: e.accountId };
   return { ...base, fromId: e.fromId, toId: e.toId };
+}
+function copyOf(src) {
+  const today = C.todayStr();
+  const date = today.slice(0, 7) === ui.ym ? today : src.date.slice(0, 7) === ui.ym ? src.date : `${ui.ym}-${src.date.slice(8, 10)}`;
+  const { id, createdAt, imported, by, ...rest } = src;
+  return { ...rest, id: newId(), date };
+}
+function recentOfType(type) { // 최근 기록 (같은 내용은 하나만)
+  const seen = new Set(), out = [];
+  for (const e of C.allEntries(S).sort((a, b) => (b.date + (b.createdAt || "")).localeCompare(a.date + (a.createdAt || "")))) {
+    if (e.type !== type) continue;
+    const k = [e.memo, e.minor, e.methodId, e.accountId, e.fromId, e.toId, e.amount].join("|");
+    if (seen.has(k)) continue; seen.add(k); out.push(e);
+    if (out.length >= 30) break;
+  }
+  return out;
 }
 function newEntryDefaults(type = "expense", section) {
   const today = C.todayStr();
@@ -626,6 +645,8 @@ document.addEventListener("click", async (ev) => {
     case "ledgerTab": ui.ledgerTab = d.k; return render();
     case "close": case "closeBg": return closeModal();
     case "newEntry": return entryModal(newEntryDefaults(d.type || "expense", d.section), true);
+    case "copyEntry": { ev.stopPropagation(); const e = S.months[d.ym].entries[d.id]; return entryModal(copyOf(e), true); }
+    case "dupEntry": { readEntryForm(); const src = { ...modal.e }; closeModal(); return entryModal(copyOf(src), true); }
     case "editEntry": { const e = S.months[d.ym].entries[d.id]; return entryModal(e, false); }
     case "mType": readEntryForm(); modal.e.type = d.k; modal.e.section = d.k === "income" ? "fixed" : d.k === "expense" ? "variable" : undefined; return drawEntryModal();
     case "mSection": readEntryForm(); modal.e.section = d.k; return drawEntryModal();
@@ -724,6 +745,12 @@ document.addEventListener("change", async (ev) => {
     const m = meth(modal.e.methodId), up = $("form[data-form=entry] input[name=unpaid]");
     if (m && m.type === "credit" && modal.isNew && up) { modal.e.unpaid = Math.max(0, (modal.e.amount || 0) - (modal.e.discount || 0)); up.value = modal.e.unpaid ? won(modal.e.unpaid) : ""; }
     return;
+  }
+  if (el.dataset.mchange === "copyFrom" && modal && modal.kind === "entry") {
+    if (!el.value) return;
+    const [ym, id] = el.value.split("|"); const src = S.months[ym] && S.months[ym].entries[id]; if (!src) return;
+    modal.e = copyOf(src);
+    redrawing = true; try { drawEntryModal(); } finally { redrawing = false; } return;
   }
   if (el.dataset.mchange && modal && modal.kind === "entry") {
     readEntryForm();
