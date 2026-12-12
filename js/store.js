@@ -20,6 +20,7 @@ export const store = {
   deleteEntry: (ym, id) => impl.deleteEntry(ym, id),
   setMonth: (ym, path, value) => impl.setMonth(ym, path, value),
   setMaster: (path, value) => impl.setMaster(path, value),
+  importMonth: (ym, entries) => impl.importMonth(ym, entries),
   replaceMaster: (obj) => impl.replaceMaster(obj),
   resetDemo: () => impl.reset && impl.reset(),
 };
@@ -86,6 +87,7 @@ async function firebaseImpl() {
       return F.setDoc(hh, nest(["master", ...path], value), { mergeFields: [new F.FieldPath("master", ...path)] });
     },
     replaceMaster: (obj) => F.setDoc(hh, { master: obj }, { merge: false }),
+    importMonth: (ym, entries) => F.setDoc(monthRef(ym), { entries }, { merge: true }),
   };
 }
 
@@ -124,6 +126,7 @@ function demoImpl(seedFn) {
     async setMonth(ym, path, value) { setPath(state, ["months", ym, ...path], value); persist(); },
     async setMaster(path, value) { setPath(state, ["master", ...path], value); persist(); },
     async replaceMaster(obj) { state.master = JSON.parse(JSON.stringify(obj)); persist(); },
+    async importMonth(ym, entries) { for (const [id, e] of Object.entries(entries)) setPath(state, ["months", ym, "entries", id], e); persist(); },
     reset() { state = seedFn(); persist(); },
   };
 }

@@ -1,6 +1,8 @@
 import { store, isDemo, newId } from "./store.js";
 import { demoSeed } from "./demo.js";
 import * as C from "./calc.js";
+import { readWorkbook } from "./xlsx.js";
+import { parseLedger, resolve, buildImport } from "./importer.js";
 
 // ───────────────────────── 상태 ─────────────────────────
 let S = null;            // { master, months }
@@ -328,7 +330,7 @@ function yearlyView() {
   const max = Math.max(1, ...y.sums.map((s) => Math.max(s.income, s.consume + s.savingTotal)));
   const W = 680, H = 200, bw = 20;
   const chart = `<svg viewBox="0 0 ${W} ${H + 30}" width="100%" role="img" aria-label="월별 수입과 지출">
-    ${y.sums.map((s, i) => { const x = 30 + i * 54; const hi = (s.income / max) * H, hc = (s.consume / max) * H, hs = (Math.max(0, s.savingTotal) / max) * H;
+    ${y.sums.map((s, i) => { const x = 30 + i * 54; const hi = (Math.max(0, s.income) / max) * H, hc = (Math.max(0, s.consume) / max) * H, hs = (Math.max(0, s.savingTotal) / max) * H;
       return `<rect x="${x}" y="${H - hi}" width="${bw}" height="${hi}" rx="4" fill="#A8E0BF"><title>${i + 1}월 수입 ${won(s.income)}</title></rect>
       <rect x="${x + bw + 3}" y="${H - hc - hs}" width="${bw}" height="${hs}" rx="4" fill="#C9B6EF"><title>저축 ${won(s.savingTotal)}</title></rect>
       <rect x="${x + bw + 3}" y="${H - hc}" width="${bw}" height="${hc}" rx="4" fill="#F7B9CC"><title>소비 ${won(s.consume)}</title></rect>
@@ -405,7 +407,9 @@ function settings() {
     <div class="field full"><label>공제 제외 대분류</label><input data-change="taxList" data-k="excludedMajors" value="${esc((t.excludedMajors || []).join(", "))}"></div></div>
   </details>
   <details class="set"><summary>데이터 백업·불러오기</summary>
-    <div class="row"><button class="btn" data-act="exportAll">전체 백업 파일 받기 (.json)</button>
+    <div class="row"><label class="btn primary">엑셀에서 과거 내역 가져오기<input type="file" accept=".xlsx,.xlsm" data-change="importLedger" hidden></label>
+    <span class="muted">엑셀 가계부의 1월~12월 시트(12월 시트 형식)를 읽어 내역으로 넣어요. 넣기 전에 미리보기로 확인해요.</span></div>
+    <div class="row" style="margin-top:10px"><button class="btn" data-act="exportAll">전체 백업 파일 받기 (.json)</button>
     <label class="btn ghost">초기 데이터 다시 불러오기 (마스터만 덮어쓰기)<input type="file" accept=".json" data-change="importSeed" hidden></label></div>
     <p class="muted">백업 파일에는 모든 내역이 들어 있어요. 안전한 곳에 보관하세요.</p>
   </details>`;
@@ -553,6 +557,37 @@ function drawAccountModal() {
   </div><div class="actions"><button class="btn primary" type="submit">저장</button><button class="btn ghost" type="button" data-act="close">취소</button><span class="spacer"></span>${id ? `<button class="btn danger" type="button" data-act="delAccount">삭제</button>` : ""}</div></form>`);
 }
 
+function importModal() {
+  const im = modal;
+  const parsed = parseLedger(im.sheets, im.year);
+  const res = resolve(parsed, M());
+  im.parsed = parsed; im.res = res;
+  const yms = Object.keys(parsed.months).sort();
+  for (const ym of yms) if (!(ym in im.include)) im.include[ym] = true;
+  const ms = res.missing;
+  const list = (set) => [...set].map((x) => `<span class="chip gray">${esc(x)}</span>`).join(" ");
+  const sum = (es, t) => es.filter((e) => e.type === t).reduce((a, e) => a + e.amount, 0);
+  const cnt = (es, t) => es.filter((e) => e.type === t).length;
+  const warns = yms.flatMap((ym) => parsed.months[ym].entries.filter((e) => e.warn.length).map((e) => `${Number(ym.slice(5))}월 ${e.row}행: ${e.warn.join(", ")}`));
+  const total = yms.filter((ym) => im.include[ym]).reduce((a, ym) => a + parsed.months[ym].entries.length, 0);
+  const years = Array.from({ length: 5 }, (_, i) => Number(C.todayStr().slice(0, 4)) - 3 + i);
+  openModal(`<h3>엑셀 과거 내역 가져오기 <button class="btn sm ghost" data-act="close">닫기</button></h3>
+  <div class="row"><span class="muted">파일: <b>${esc(im.fileName)}</b></span><span class="spacer"></span><label class="muted">이 엑셀의 연도</label><select data-change="importYear">${opt(years.map((y) => [y, y + "년"]), im.year)}</select></div>
+  ${yms.length ? `<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>포함</th><th>월</th><th class="num">수입</th><th class="num">지출</th><th class="num">웹에 이미 있는 기록</th></tr></thead><tbody>
+  ${yms.map((ym) => { const es = parsed.months[ym].entries; const ex = C.entriesOf(S, ym); const manual = ex.filter((e) => !e.imported).length, prevImp = ex.length - manual;
+    return `<tr><td><input type="checkbox" data-change="importInclude" data-ym="${ym}" ${im.include[ym] ? "checked" : ""}></td><td><b>${ymLabel(ym)}</b> <span class="muted">(${esc(parsed.months[ym].sheet)} 시트)</span></td>
+    <td class="num">${cnt(es, "income")}건 · ${won(sum(es, "income"))}원</td><td class="num">${cnt(es, "expense")}건 · ${won(sum(es, "expense"))}원</td>
+    <td class="num">${ex.length ? `${prevImp ? `가져온 기록 ${prevImp}건(덮어씀)` : ""}${prevImp && manual ? " · " : ""}${manual ? `<span class="c-peach">직접 입력 ${manual}건</span>` : ""}` : "—"}</td></tr>`; }).join("")}
+  </tbody></table></div>` : `<div class="empty">가져올 내역이 없어요. 시트 이름이 '1월'~'12월'이고 12월 시트와 같은 형식인지 확인해 주세요.</div>`}
+  ${ms.methods.size ? `<div class="alert info" style="display:block"><b>새로 추가될 결제수단 ${ms.methods.size}개</b> (설정에서 결제 계좌·유형을 확인하세요)<div style="margin-top:6px">${list(ms.methods)}</div></div>` : ""}
+  ${ms.accounts.size ? `<div class="alert info" style="display:block"><b>새로 추가될 계좌 ${ms.accounts.size}개</b> (입출금 계좌로 추가돼요)<div style="margin-top:6px">${list(ms.accounts)}</div></div>` : ""}
+  ${ms.majors.size || ms.minors.size ? `<div class="alert warn" style="display:block"><b>분류 목록에 없는 이름</b> — 그대로 저장되고 통계에도 들어가요. 필요하면 설정 > 분류에 추가하세요.<div style="margin-top:6px">${list(ms.majors)} ${list(ms.minors)}</div></div>` : ""}
+  ${ms.noMethod || ms.noAccount ? `<div class="alert warn">결제수단이 빈 지출 ${ms.noMethod}건 · 계좌가 빈 기록 ${ms.noAccount}건은 그대로 들어가요. 나중에 눌러서 채울 수 있어요.</div>` : ""}
+  ${warns.length ? `<details style="margin:8px 0"><summary class="muted">확인 필요 ${warns.length}건 (날짜·음수 금액)</summary><div class="muted" style="margin-top:6px">${warns.map(esc).join("<br>")}</div></details>` : ""}
+  ${parsed.skipped.length ? `<details style="margin:8px 0"><summary class="muted">건너뛴 시트 ${parsed.skipped.length}개</summary><div class="muted" style="margin-top:6px">${parsed.skipped.map(esc).join("<br>")}</div></details>` : ""}
+  <p class="muted">같은 파일을 다시 가져와도 같은 행은 덮어써져서 중복되지 않아요. 저축성지출은 지출(저축성)로 들어가요. 계좌 잔액에는 각 계좌의 기준월 이후 기록만 반영돼서, 기준월 이전의 과거 내역은 통계·리포트에만 쓰여요.</p>
+  <div class="actions"><button class="btn primary" data-act="doImport" ${total ? "" : "disabled"}>${total}건 가져오기</button><button class="btn ghost" data-act="close">취소</button></div>`, true);
+}
 function colorModal() {
   ui.colorOpen = true;
   const owners = ownerKeys();
@@ -605,6 +640,19 @@ document.addEventListener("click", async (ev) => {
     }
     case "openUnpaid": return unpaidModal();
     case "openColors": return colorModal();
+    case "doImport": {
+      const im = modal; if (!im || im.kind !== "import") return;
+      const built = buildImport(im.parsed, M(), im.res, user.displayName || user.email);
+      el.disabled = true; el.textContent = "가져오는 중…";
+      try {
+        for (const [id, m] of Object.entries(built.newAccounts)) await store.setMaster(["accounts", id], m);
+        for (const [id, m] of Object.entries(built.newMethods)) await store.setMaster(["methods", id], m);
+        let n = 0;
+        for (const [ym, es] of Object.entries(built.entries)) { if (!im.include[ym]) continue; await store.importMonth(ym, es); n += Object.keys(es).length; }
+        closeModal(); toast(`${n}건을 가져왔어요`); ui.view = "yearly"; location.hash = "#/yearly"; render();
+      } catch (e) { console.error(e); alert("가져오기 실패: " + (e.code || e.message)); el.disabled = false; el.textContent = "다시 시도"; }
+      return;
+    }
     case "pickColor": return run(store.setMaster(["ownerColors", d.owner], d.k));
     case "resetColors": return run(store.setMaster(["ownerColors"], {}), "기본 색으로 되돌렸어요");
     case "payDeposit": {
@@ -689,6 +737,17 @@ document.addEventListener("change", async (ev) => {
     case "defaultVar": return run(store.setMaster(["defaultVariableBudget"], toNum(el.value)), "저장했어요");
     case "bonus": { const b = m.bonusTable.map((x) => ({ ...x })); b[d.i][d.k] = d.k === "rate" ? toNum(el.value) / 100 : toNum(el.value); return run(store.setMaster(["bonusTable"], b), "저장했어요"); }
     case "taxList": return run(store.setMaster(["tax", d.k], list(el.value)), "저장했어요");
+    case "importLedger": {
+      const file = el.files[0]; el.value = ""; if (!file) return;
+      try {
+        const sheets = await readWorkbook(file);
+        modal = { kind: "import", sheets, fileName: file.name, year: Number(ui.ym.slice(0, 4)), include: {} };
+        importModal();
+      } catch (e) { console.error(e); alert("엑셀을 읽지 못했어요: " + e.message + "\n(.xlsx 또는 .xlsm 파일만 가능해요. 예전 .xls라면 엑셀에서 다른 이름으로 저장 > .xlsx로 저장해 주세요)"); }
+      return;
+    }
+    case "importYear": if (modal && modal.kind === "import") { modal.year = Number(el.value); modal.include = {}; importModal(); } return;
+    case "importInclude": if (modal && modal.kind === "import") { modal.include[d.ym] = el.checked; importModal(); } return;
     case "importSeed": {
       const file = el.files[0]; if (!file) return;
       try {
