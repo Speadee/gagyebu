@@ -1,0 +1,28 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ▼ 가족 2명의 Google 이메일로 바꾸세요 (여기 있는 사람만 읽고 쓸 수 있어요)
+    function isFamily() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['whwnsml1@gmail.com', 'qwerty980701@gmail.com'];
+    }
+
+    // 가계부 본문 (마스터 데이터)
+    match /households/{hid} {
+      allow read, write: if isFamily();
+
+      // 월별 문서 (내역·예산·메모) — 문서 이름은 2026-12 형식만 허용
+      match /months/{ym} {
+        allow read, delete: if isFamily();
+        allow create, update: if isFamily() && ym.matches('^[0-9]{4}-[0-9]{2}$');
+      }
+    }
+
+    // 그 밖의 모든 경로는 차단
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
