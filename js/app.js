@@ -407,8 +407,8 @@ function settings() {
     <div class="field full"><label>공제 제외 대분류</label><input data-change="taxList" data-k="excludedMajors" value="${esc((t.excludedMajors || []).join(", "))}"></div></div>
   </details>
   <details class="set"><summary>데이터 백업·불러오기</summary>
-    <div class="row"><label class="btn primary">엑셀에서 과거 내역 가져오기<input type="file" accept=".xlsx,.xlsm" data-change="importLedger" hidden></label>
-    <span class="muted">엑셀 가계부의 1월~12월 시트(12월 시트 형식)를 읽어 내역으로 넣어요. 넣기 전에 미리보기로 확인해요.</span></div>
+    <div class="row"><button class="btn" data-act="downloadTemplate">엑셀 양식 다운로드</button><label class="btn primary">엑셀에서 과거 내역 가져오기<input type="file" accept=".xlsx,.xlsm" data-change="importLedger" hidden></label>
+    <span class="muted">양식은 지금 설정된 결제수단·계좌·분류로 드롭다운이 채워져요. 엑셀 가계부의 1월~12월 시트(12월 시트 형식)를 읽어 내역으로 넣어요. 넣기 전에 미리보기로 확인해요.</span></div>
     <div class="row" style="margin-top:10px"><button class="btn" data-act="exportAll">전체 백업 파일 받기 (.json)</button>
     <label class="btn ghost">초기 데이터 다시 불러오기 (마스터만 덮어쓰기)<input type="file" accept=".json" data-change="importSeed" hidden></label></div>
     <p class="muted">백업 파일에는 모든 내역이 들어 있어요. 안전한 곳에 보관하세요.</p>
@@ -640,6 +640,16 @@ document.addEventListener("click", async (ev) => {
     }
     case "openUnpaid": return unpaidModal();
     case "openColors": return colorModal();
+    case "downloadTemplate": {
+      el.disabled = true; const label = el.textContent; el.textContent = "만드는 중…";
+      try {
+        const { buildTemplate } = await import("./template.js");
+        const blob = await buildTemplate(M());
+        const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "가계부_업로드_양식.xlsx"; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast("양식을 내려받았어요");
+      } catch (e) { console.error(e); alert("양식을 만들지 못했어요: " + e.message); }
+      el.disabled = false; el.textContent = label; return;
+    }
     case "doImport": {
       const im = modal; if (!im || im.kind !== "import") return;
       const built = buildImport(im.parsed, M(), im.res, user.displayName || user.email);
