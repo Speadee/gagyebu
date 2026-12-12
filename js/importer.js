@@ -4,8 +4,10 @@
 // 지출: 날짜 · 구분 · 결제 계좌 · 대분류 · 소분류 · 지출 내용 · 결제금액 · 미지급 · 할인 · 실지출 · 비고
 //       (저축성지출 / 고정지출 / 변동지출 구역)
 import { serialToDate } from "./xlsx.js";
+import { matchSavings } from "./calc.js";
 
 const SECTIONS = { "고정수입": ["income", "fixed"], "부가수입": ["income", "extra"], "저축성지출": ["expense", "saving"], "고정지출": ["expense", "fixed"], "변동지출": ["expense", "variable"] };
+const ownerOf = (name) => { const m = /^\((.+?)\)/.exec(name || ""); return m ? m[1] : "공용"; };
 const clean = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : v);
 const num = (v) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, "")) || 0);
 
@@ -77,6 +79,10 @@ export function resolve(parsed, master) {
   for (const mo of Object.values(parsed.months)) for (const e of mo.entries) {
     if (e.accountName && !accByName[e.accountName]) missing.accounts.add(e.accountName);
     if (!e.accountName) missing.noAccount++;
+    if (e.type === "expense" && e.section === "saving") {
+      e.toId = matchSavings(master, [e.memo, e.minor], ownerOf(e.methodName));
+      missing.saving = (missing.saving || 0) + 1; if (e.toId) missing.savingLinked = (missing.savingLinked || 0) + 1;
+    }
     if (e.type === "expense") {
       if (e.methodName && !methByName[e.methodName]) missing.methods.add(e.methodName);
       if (!e.methodName) missing.noMethod++;
@@ -87,7 +93,6 @@ export function resolve(parsed, master) {
   return { accByName, methByName, missing };
 }
 
-const ownerOf = (name) => { const m = /^\((.+?)\)/.exec(name || ""); return m ? m[1] : "공용"; };
 const typeOf = (n) => (/계좌이체/.test(n) ? "transfer" : /신용/.test(n) ? "credit" : /체크/.test(n) ? "debit" : /현금영수증/.test(n) ? "cash" : /포인트/.test(n) ? "point" : "other");
 
 // 새로 만들 결제수단·계좌 + 최종 거래 목록
@@ -104,7 +109,7 @@ export function buildImport(parsed, master, res, by) {
       const base = { id: e.id, type: e.type, date: e.date, memo: e.memo || "", amount: e.amount, by, createdAt: `import-${e.date}-${String(e.row).padStart(4, "0")}`, imported: true };
       out[ym][e.id] = e.type === "income"
         ? { ...base, section: e.section, major: "수입", minor: e.minor, accountId: accId[e.accountName] || "" }
-        : { ...base, section: e.section, methodId: methId[e.methodName] || "", accountId: accId[e.accountName] || "", major: e.major, minor: e.minor, discount: e.discount || 0, unpaid: e.unpaid || 0, note: e.note || "" };
+        : { ...base, section: e.section, methodId: methId[e.methodName] || "", accountId: accId[e.accountName] || "", major: e.major, minor: e.minor, discount: e.discount || 0, unpaid: e.unpaid || 0, note: e.note || "", ...(e.toId ? { toId: e.toId } : {}) };
     }
   }
   return { newMethods, newAccounts, entries: out };

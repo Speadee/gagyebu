@@ -219,12 +219,12 @@ function expenseTable(title, sec, rows, budget) {
   const tot = rows.reduce((s, e) => s + C.consume(e), 0);
   let run = budget || 0;
   return `<div class="card" style="margin-top:14px"><h3>${title} <span class="row">${budget ? `<span class="muted">예산 ${won(budget)} · 남음 <b class="${budget - tot < 0 ? "neg" : ""}">${won(budget - tot)}</b></span>` : ""}<b>${won(tot)}원</b><button class="btn sm" data-act="newEntry" data-type="expense" data-section="${sec}">+ 추가</button></span></h3>
-  ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>구분(결제수단)</th><th>결제 계좌</th><th>대분류</th><th>소분류</th><th>내용</th><th class="num">결제금액</th><th class="num">할인</th><th class="num">미지급</th><th class="num">실지출</th>${budget ? `<th class="num">예산 잔액</th>` : ""}<th>비고</th></tr></thead><tbody>
+  ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>구분(결제수단)</th><th>결제 계좌</th><th>대분류</th><th>소분류</th><th>내용</th><th class="num">결제금액</th><th class="num">할인</th><th class="num">미지급</th><th class="num">실지출</th>${budget ? `<th class="num">예산 잔액</th>` : ""}${sec === "saving" ? "<th>적립 계좌</th>" : ""}<th>비고</th></tr></thead><tbody>
   ${rows.map((e) => { run -= C.consume(e); const m = meth(e.methodId);
     return `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${m ? esc(m.name) : "—"}</td><td>${esc(accName(e.accountId))}</td><td>${esc(e.major)}</td><td>${esc(e.minor)}</td><td>${esc(e.memo)}</td>
     <td class="num">${won(e.amount)}</td><td class="num">${e.discount ? won(e.discount) : ""}</td>
     <td class="num">${Number(e.unpaid) ? `<span class="c-peach">${won(e.unpaid)}</span> <button class="btn sm" data-act="clearUnpaid" data-ym="${ui.ym}" data-id="${e.id}" title="결제 완료 → 계좌에서 빠짐">결제완료</button>` : ""}</td>
-    <td class="num"><b>${won(C.consume(e))}</b></td>${budget ? `<td class="num ${run < 0 ? "neg" : ""}">${won(run)}</td>` : ""}<td class="muted">${esc(e.note)}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">기록이 없어요</div>`}</div>`;
+    <td class="num"><b>${won(C.consume(e))}</b></td>${budget ? `<td class="num ${run < 0 ? "neg" : ""}">${won(run)}</td>` : ""}${sec === "saving" ? `<td>${e.toId ? esc(accName(e.toId)) : '<span class="muted">—</span>'}</td>` : ""}<td class="muted">${esc(e.note)}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">기록이 없어요</div>`}</div>`;
 }
 function transferTable(rows) {
   return `<div class="card" style="margin-top:14px"><h3>이체 (내 계좌끼리) <span class="row"><b>${won(rows.reduce((s, e) => s + Number(e.amount || 0), 0))}원</b><button class="btn sm" data-act="newEntry" data-type="transfer">+ 추가</button></span></h3>
@@ -444,12 +444,13 @@ function drawEntryModal(errors = {}) {
     <div class="field"><label>결제수단 (카드)</label><select name="methodId" data-mchange="method">${opt([["", "선택"], ...methods.map((x) => [x.id, x.name])], e.methodId)}</select>${er("methodId")}</div>
     <div class="field"><label>대분류</label><select name="major" data-mchange="major">${opt([["", "선택"], ...cats.map((c) => [c.name, c.name])], e.major)}</select>${er("major")}</div>
     <div class="field"><label>소분류</label><select name="minor">${opt([["", "선택"], ...((cat && cat.subs) || []).map((s) => [s, s])], e.minor)}</select>${er("minor")}</div>
-    <div class="field full"><label>지출 내용</label><input name="memo" value="${esc(e.memo)}" placeholder="예: 마트 장보기"></div>
+    <div class="field full"><label>지출 내용</label><input name="memo" value="${esc(e.memo)}" placeholder="예: 마트 장보기" data-mchange="memo"></div>
     <div class="field"><label>결제금액</label><input name="amount" inputmode="numeric" value="${e.amount ? won(e.amount) : ""}" data-mchange="amount">${er("amount")}</div>
     <div class="field"><label>할인</label><input name="discount" inputmode="numeric" value="${e.discount ? won(e.discount) : ""}" data-mchange="amount"></div>
     <div class="field"><label>미지급 (아직 계좌에서 안 빠진 돈)</label><input name="unpaid" inputmode="numeric" value="${e.unpaid ? won(e.unpaid) : ""}">${er("unpaid")}
       <div class="row" style="margin-top:4px"><button type="button" class="btn sm" data-act="mUnpaidAll">전액 미지급</button><button type="button" class="btn sm ghost" data-act="mUnpaidZero">결제완료(0)</button></div></div>
     <div class="field"><label>결제 계좌 (돈이 빠지는 통장)</label><select name="accountId">${opt(accOpts, e.accountId)}</select>${er("accountId")}</div>
+    ${e.section === "saving" ? `<div class="field full"><label>적립 계좌 (돈이 들어간 적금·투자)</label><select name="toId">${opt([["", "(적금·투자로 가지 않음 — 예: 퇴직연금)"], ...accAll.filter((a) => a.kind === "적금" || a.kind === "투자").map((a) => [a.id, `${a.name} (${a.kind})`])], e.toId)}</select>${er("toId")}<div class="help">지정하면 그 계좌 잔액이 늘고, 적금 납입 확인에도 반영돼요.</div></div>` : ""}
     <div class="field full"><label>비고</label><input name="note" value="${esc(e.note)}"></div>`;
   } else if (e.type === "income") {
     const subs = ((m.categories.income || [])[0] || { subs: [] }).subs;
@@ -489,6 +490,7 @@ function validateEntry(e) {
     if (!e.minor) er.minor = "소분류를 선택하세요";
     if (!e.accountId) er.accountId = "결제 계좌를 선택하세요";
     if ((e.unpaid || 0) > (e.amount || 0) - (e.discount || 0)) er.unpaid = "결제금액−할인보다 클 수 없어요";
+    if (e.section === "saving" && e.toId && e.toId === e.accountId) er.toId = "결제 계좌와 같은 계좌예요";
   } else if (e.type === "income") {
     if (!e.minor) er.minor = "소분류를 선택하세요";
     if (!e.accountId) er.accountId = "입금 계좌를 선택하세요";
@@ -501,7 +503,7 @@ function validateEntry(e) {
 }
 function cleanEntry(e) {
   const base = { id: e.id, type: e.type, date: e.date, memo: e.memo || "", amount: e.amount, by: e.by || (user.displayName || user.email), createdAt: e.createdAt || new Date().toISOString() };
-  if (e.type === "expense") return { ...base, section: e.section || "variable", methodId: e.methodId, accountId: e.accountId, major: e.major, minor: e.minor, discount: e.discount || 0, unpaid: e.unpaid || 0, note: e.note || "" };
+  if (e.type === "expense") return { ...base, section: e.section || "variable", methodId: e.methodId, accountId: e.accountId, major: e.major, minor: e.minor, discount: e.discount || 0, unpaid: e.unpaid || 0, note: e.note || "", ...(e.section === "saving" && e.toId ? { toId: e.toId } : {}) };
   if (e.type === "income") return { ...base, section: e.section || "fixed", major: "수입", minor: e.minor, accountId: e.accountId };
   return { ...base, fromId: e.fromId, toId: e.toId };
 }
@@ -582,10 +584,11 @@ function importModal() {
   ${ms.methods.size ? `<div class="alert info" style="display:block"><b>새로 추가될 결제수단 ${ms.methods.size}개</b> (설정에서 결제 계좌·유형을 확인하세요)<div style="margin-top:6px">${list(ms.methods)}</div></div>` : ""}
   ${ms.accounts.size ? `<div class="alert info" style="display:block"><b>새로 추가될 계좌 ${ms.accounts.size}개</b> (입출금 계좌로 추가돼요)<div style="margin-top:6px">${list(ms.accounts)}</div></div>` : ""}
   ${ms.majors.size || ms.minors.size ? `<div class="alert warn" style="display:block"><b>분류 목록에 없는 이름</b> — 그대로 저장되고 통계에도 들어가요. 필요하면 설정 > 분류에 추가하세요.<div style="margin-top:6px">${list(ms.majors)} ${list(ms.minors)}</div></div>` : ""}
+  ${ms.saving ? `<div class="alert info">저축성지출 ${ms.saving}건 중 <b>${ms.savingLinked || 0}건</b>은 지출 내용으로 적립 계좌(적금·투자)를 찾아 연결해요. 연결되지 않은 건은 나중에 눌러서 '적립 계좌'를 지정할 수 있어요.</div>` : ""}
   ${ms.noMethod || ms.noAccount ? `<div class="alert warn">결제수단이 빈 지출 ${ms.noMethod}건 · 계좌가 빈 기록 ${ms.noAccount}건은 그대로 들어가요. 나중에 눌러서 채울 수 있어요.</div>` : ""}
   ${warns.length ? `<details style="margin:8px 0"><summary class="muted">확인 필요 ${warns.length}건 (날짜·음수 금액)</summary><div class="muted" style="margin-top:6px">${warns.map(esc).join("<br>")}</div></details>` : ""}
   ${parsed.skipped.length ? `<details style="margin:8px 0"><summary class="muted">건너뛴 시트 ${parsed.skipped.length}개</summary><div class="muted" style="margin-top:6px">${parsed.skipped.map(esc).join("<br>")}</div></details>` : ""}
-  <p class="muted">같은 파일을 다시 가져와도 같은 행은 덮어써져서 중복되지 않아요. 저축성지출은 지출(저축성)로 들어가요. 계좌 잔액에는 각 계좌의 기준월 이후 기록만 반영돼서, 기준월 이전의 과거 내역은 통계·리포트에만 쓰여요.</p>
+  <p class="muted">같은 파일을 다시 가져와도 같은 행은 덮어써져서 중복되지 않아요. 계좌 잔액에는 각 계좌의 기준월 이후 기록만 반영돼서, 기준월 이전의 과거 내역은 통계·리포트에만 쓰여요.</p>
   <div class="actions"><button class="btn primary" data-act="doImport" ${total ? "" : "disabled"}>${total}건 가져오기</button><button class="btn ghost" data-act="close">취소</button></div>`, true);
 }
 function colorModal() {
@@ -668,7 +671,9 @@ document.addEventListener("click", async (ev) => {
     case "payDeposit": {
       const a = acc(d.id), sv = a.savings || {};
       const day = String(Math.min(Number(sv.payDay) || 1, 28)).padStart(2, "0");
-      return entryModal({ ...newEntryDefaults("transfer"), date: `${d.ym}-${day}`, toId: d.id, amount: Number(d.amt), memo: `${a.name} 납입` }, true);
+      const mm = C.methodsList(M()).find((x) => x.name === `(${a.owner})계좌이체`) || C.methodsList(M()).find((x) => x.type === "transfer");
+      const minor = a.kind === "투자" ? "투자" : /청약/.test(a.name) ? "주택청약" : "예/적금";
+      return entryModal({ ...newEntryDefaults("expense", "saving"), date: `${d.ym}-${day}`, toId: d.id, amount: Number(d.amt), memo: `${a.name} 납입`, major: "저축성지출", minor, methodId: mm ? mm.id : "", accountId: mm && mm.accountId ? mm.accountId : "" }, true);
     }
     case "editAccount": return accountModal(d.new ? null : d.id, d.kind);
     case "delAccount": {
@@ -708,10 +713,25 @@ document.addEventListener("change", async (ev) => {
   const el = ev.target;
   if (redrawing) return;
   if (el.dataset.achange && modal && modal.kind === "account") { redrawing = true; try { readAccountForm(); $("#modal-root").innerHTML = ""; drawAccountModal(); } finally { redrawing = false; } return; }
+  if (el.dataset.mchange === "memo" && modal && modal.kind === "entry") { // 다시 그리지 않고 적립 계좌만 추천
+    readEntryForm();
+    const sel = $("form[data-form=entry] select[name=toId]");
+    if (sel && !sel.value) { const m = meth(modal.e.methodId); const id = C.matchSavings(M(), [modal.e.memo, modal.e.minor], m && m.owner); if (id) { sel.value = id; modal.e.toId = id; } }
+    return;
+  }
+  if (el.dataset.mchange === "amount" && modal && modal.kind === "entry") { // 다시 그리지 않고 미지급만 채움
+    readEntryForm();
+    const m = meth(modal.e.methodId), up = $("form[data-form=entry] input[name=unpaid]");
+    if (m && m.type === "credit" && modal.isNew && up) { modal.e.unpaid = Math.max(0, (modal.e.amount || 0) - (modal.e.discount || 0)); up.value = modal.e.unpaid ? won(modal.e.unpaid) : ""; }
+    return;
+  }
   if (el.dataset.mchange && modal && modal.kind === "entry") {
     readEntryForm();
     if (el.dataset.mchange === "method") { const m = meth(modal.e.methodId); if (m && m.accountId) modal.e.accountId = m.accountId; if (m && m.type === "credit" && modal.isNew) modal.e.unpaid = Math.max(0, (modal.e.amount || 0) - (modal.e.discount || 0)); }
     if (el.dataset.mchange === "major") { modal.e.minor = ""; const c = M().categories.expense.find((x) => x.name === modal.e.major); if (c && modal.isNew) modal.e.section = c.section || modal.e.section; }
+    if (modal.e.section === "saving" && !modal.e.toId && ["method", "major"].includes(el.dataset.mchange)) {
+      const m = meth(modal.e.methodId); modal.e.toId = C.matchSavings(M(), [modal.e.memo, modal.e.minor], m && m.owner);
+    }
     if (el.dataset.mchange === "amount") { const m = meth(modal.e.methodId); if (m && m.type === "credit" && modal.isNew) modal.e.unpaid = Math.max(0, (modal.e.amount || 0) - (modal.e.discount || 0)); }
     redrawing = true; try { drawEntryModal(); } finally { redrawing = false; } return;
   }

@@ -52,7 +52,10 @@ export function accountBalance(S, acc) {
     if (ym < from) continue;
     for (const e of entriesOf(S, ym)) {
       if (e.type === "income" && e.accountId === acc.id) bal += n(e.amount);
-      else if (e.type === "expense" && e.accountId === acc.id) bal -= cashOut(e);
+      else if (e.type === "expense") {
+        if (e.accountId === acc.id) bal -= cashOut(e);
+        if (e.toId === acc.id) bal += cashOut(e); // 저축성지출로 적금·투자에 넣은 돈
+      }
       else if (e.type === "transfer") {
         if (e.toId === acc.id) bal += n(e.amount);
         if (e.fromId === acc.id) bal -= n(e.amount);
@@ -88,6 +91,7 @@ export function savingsInfo(S, acc, today = todayStr()) {
     for (const e of entriesOf(S, ym)) {
       if (e.type === "transfer" && e.toId === acc.id) deposits[ym] = (deposits[ym] || 0) + n(e.amount);
       if (e.type === "income" && e.accountId === acc.id) deposits[ym] = (deposits[ym] || 0) + n(e.amount);
+      if (e.type === "expense" && e.toId === acc.id) deposits[ym] = (deposits[ym] || 0) + cashOut(e);
     }
   }
   // 납입 누락 알림: 기준월(openingMonth)부터 이번 달까지, 납입일이 지났는데 기록이 없거나 부족한 달
@@ -328,4 +332,17 @@ export function yearly(S, year) {
 // ── 미지급 목록
 export function unpaidList(S) {
   return sortByDate(allEntries(S).filter((e) => e.type === "expense" && n(e.unpaid) > 0));
+}
+
+// 저축성지출의 '지출 내용'·소분류로 적립 계좌(적금·투자) 추측: 이름이 겹치고 주인이 같은 계좌가 하나일 때만
+export function matchSavings(master, texts, owner) {
+  const norm = (v) => String(v || "").replace(/^\(.+?\)/, "").replace(/\s|계좌|통장|적금/g, "");
+  const cands = Object.entries(master.accounts || {}).filter(([, a]) => (a.kind === "적금" || a.kind === "투자") && a.active !== false);
+  for (const t of texts) {
+    const k = norm(t); if (k.length < 2) continue;
+    let hit = cands.filter(([, a]) => { const an = norm(a.name); return an.length >= 2 && (an.includes(k) || k.includes(an)); });
+    if (owner) { const own = hit.filter(([, a]) => a.owner === owner); if (own.length) hit = own; }
+    if (hit.length === 1) return hit[0][0];
+  }
+  return "";
 }
