@@ -202,24 +202,86 @@ export function calendar(S, ym, today = todayStr()) {
 }
 
 // ── 예산 그룹 매칭 (12월 '소비성 지출 분석' 표)
-function groupActual(S, ym, g) {
+// 예산 그룹에 들어가는 내역 (금액 포함)
+export function groupEntries(S, ym, g) {
   const accs = S.master.accounts || {};
-  const mt = g.match || {};
-  let sum = 0;
+  const mt = g.match || {}, v = mt.values || [], out = [];
   for (const e of entriesOf(S, ym)) {
     if (mt.field === "saving") {
-      if (e.type === "expense" && e.section === "saving") sum += consume(e);
-      if (e.type === "transfer" && isSavingsKind(accs[e.toId]) && !isSavingsKind(accs[e.fromId])) sum += n(e.amount);
+      if (e.type === "expense" && e.section === "saving") out.push({ e, amt: consume(e) });
+      else if (e.type === "transfer" && isSavingsKind(accs[e.toId]) && !isSavingsKind(accs[e.fromId])) out.push({ e, amt: n(e.amount) });
       continue;
     }
     if (e.type !== "expense") continue;
-    const v = (mt.values || []);
-    if (mt.field === "major" && v.includes(e.major)) sum += consume(e);
-    else if (mt.field === "minor" && v.includes(e.minor)) sum += consume(e);
-    else if (mt.field === "account" && accs[e.accountId] && v.includes(accs[e.accountId].name)) sum += consume(e);
-    else if (mt.field === "section" && v.includes(e.section)) sum += consume(e);
+    if ((mt.field === "major" && v.includes(e.major)) || (mt.field === "minor" && v.includes(e.minor)) ||
+        (mt.field === "account" && accs[e.accountId] && v.includes(accs[e.accountId].name)) || (mt.field === "section" && v.includes(e.section))) out.push({ e, amt: consume(e) });
   }
-  return sum;
+  return out;
+}
+function groupActual(S, ym, g) { return groupEntries(S, ym, g).reduce((t, x) => t + x.amt, 0); }
+
+// ── 예산 항목별 실제 금액 (연결된 소분류·키워드로 자동, 아니면 직접 입력)
+export const linkTokens = (link) => String(link || "").split(",").map((t) => t.trim()).filter(Boolean);
+export function entryOwnerKey(master, e) {
+  const accs = master.accounts || {}, meths = master.methods || {};
+  const owner = e.type === "transfer" ? (accs[e.fromId] || {}).owner : ((meths[e.methodId] || {}).owner || (accs[e.accountId] || {}).owner);
+  const m = (master.members || []).find((x) => x.name === owner);
+  return m ? m.id : "common";
+}
+function lineHit(master, tokens, e) {
+  const accs = master.accounts || {};
+  const toName = e.toId && accs[e.toId] ? accs[e.toId].name : "";
+  return tokens.some((t) => e.minor === t || (e.memo || "").includes(t) || toName.includes(t));
+}
+export function budgetActuals(S, ym) {
+  const M = S.master, lines = budgetLines(S, ym), keys = ["common", ...M.members.map((m) => m.id)];
+  const accs = M.accounts || {};
+  const cands = entriesOf(S, ym).filter((e) => e.type === "expense" || (e.type === "transfer" && isSavingsKind(accs[e.toId]) && !isSavingsKind(accs[e.fromId])));
+  const amtOf = (e) => (e.type === "expense" ? consume(e) : n(e.amount));
+  const taken = new Set(), byLine = {};
+  const groupCands = {};
+  for (const g of M.budgetGroups || []) if (g.match && g.match.field !== "none") groupCands[g.id] = groupEntries(S, ym, g).map((x) => x.e);
+  for (const l of lines) { // 위에 있는 항목부터 먼저 가져감 (중복 계산 방지)
+    const toks = linkTokens(l.link), r = { linked: toks.length > 0, entries: [], total: 0 };
+    for (const k of keys) r[k] = 0;
+    if (r.linked) {
+      // 항목은 자기 그룹에 속한 내역 안에서만 찾음 (예: 저축성지출 그룹의 '여행' → 여행적금 납입만, 여행 지출은 제외)
+      for (const e of groupCands[l.group] || cands) {
+        if (taken.has(e.id) || !lineHit(M, toks, e)) continue;
+        taken.add(e.id); const a = amtOf(e), k = entryOwnerKey(M, e);
+        r[k in r ? k : "common"] += a; r.total += a; r.entries.push(e);
+      }
+    } else {
+      const act = l.actual || {};
+      for (const k of keys) { r[k] = n(act[k]); r.total += r[k]; }
+      r.manual = keys.some((k) => act[k] != null && act[k] !== "");
+    }
+    byLine[l.id] = r;
+  }
+  // 그룹 안에서 어느 항목에도 연결되지 않은 지출
+  const unlinked = {};
+  for (const g of M.budgetGroups || []) {
+    if (!g.fixed || !g.match || g.match.field === "none") continue;
+    const r = { total: 0, entries: [] }; for (const k of keys) r[k] = 0;
+    for (const { e, amt } of groupEntries(S, ym, g)) {
+      if (taken.has(e.id)) continue;
+      const k = entryOwnerKey(M, e); r[k in r ? k : "common"] += amt; r.total += amt; r.entries.push(e);
+    }
+    unlinked[g.id] = r;
+  }
+  return { byLine, unlinked, keys };
+}
+// 항목 이름으로 연결 추천: 같은(포함되는) 소분류가 있으면 그것, 없으면 괄호를 뺀 이름
+export function suggestLink(master, name) {
+  const clean = String(name || "").replace(/\(.*?\)/g, "").replace(/통장|계좌$/g, "").trim();
+  if (!clean) return "";
+  const subs = (master.categories.expense || []).flatMap((c) => c.subs);
+  const exact = subs.find((s2) => s2 === clean); if (exact) return exact;
+  const part = subs.find((s2) => s2.length >= 2 && clean.includes(s2)); if (part) return part; // 예: 실손보험 → 보험
+  // 적금·투자 계좌 이름과 겹치면 (예: 청년도약계좌 → '청년도약') 그 이름으로
+  const acc = Object.values(master.accounts || {}).find((a) => (a.kind === "적금" || a.kind === "투자") && clean.length >= 2 && a.name.replace(/^\(.+?\)/, "").replace(/\s|계좌|통장/g, "").includes(clean.replace(/\s/g, "")));
+  if (acc) return clean;
+  return ""; // 단서가 없으면 추천하지 않음 (직접 입력으로 남김)
 }
 export function budgetLines(S, ym) {
   const b = S.months[ym] && S.months[ym].budget;

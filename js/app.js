@@ -276,19 +276,74 @@ function budget() {
     <tr><td>고정 지출 예산</td>${cols.map((c) => `<td class="num">${won(b.fixed[c.key])}</td>`).join("")}</tr>
     <tr class="grp"><td>공용 통장 이체 금액</td>${cols.map((c) => `<td class="num">${c.key === "common" ? "" : won(b.toCommon[c.key])}</td>`).join("")}</tr>
   </tbody></table></div></div>
-  <div class="card" style="margin-top:14px"><h3>고정 지출 예산표 <span class="row"><button class="btn sm" data-act="addBudgetLine">+ 항목 추가</button><button class="btn sm ghost" data-act="saveTemplate">이 예산을 기본값으로 저장</button></span></h3>
-  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>항목</th>${cols.map((c) => `<th class="num">${esc(c.name)}</th>`).join("")}<th class="num">합계</th><th class="num">이번 달 실제</th><th></th></tr></thead><tbody>
-  ${b.groups.map((g) => { const lines = b.lines.filter((l) => l.group === g.id); const a = ana[g.id];
-    return `<tr class="grp"><td>${esc(g.name)}</td>${cols.map((c) => `<td class="num">${won(sumCol(c.key, lines))}</td>`).join("")}<td class="num">${won(lines.reduce((s, l) => s + C.lineTotal(l), 0))}</td><td class="num">${a && g.match.field !== "none" ? won(a.actual) : "—"}</td><td></td></tr>
-    ${lines.map((l) => `<tr><td><input class="cell name" data-keep="bn-${l.id}" data-change="budgetCell" data-id="${l.id}" data-col="name" value="${esc(l.name)}"></td>
-      ${cols.map((c) => `<td class="num"><input class="cell" inputmode="numeric" data-keep="b-${l.id}-${c.key}" data-change="budgetCell" data-id="${l.id}" data-col="${c.key}" value="${l[c.key] ? won(l[c.key]) : ""}"></td>`).join("")}
-      <td class="num">${won(C.lineTotal(l))}</td><td></td><td><button class="btn sm ghost" data-act="delBudgetLine" data-id="${l.id}" aria-label="삭제">✕</button></td></tr>`).join("")}`; }).join("")}
-  </tbody><tfoot><tr><td>합계</td>${cols.map((c) => `<td class="num">${won(b.fixed[c.key])}</td>`).join("")}<td class="num">${won(cols.reduce((s, c) => s + b.fixed[c.key], 0))}</td><td></td><td></td></tr></tfoot></table></div></div>
+  ${fixedBudgetTable(ym, b)}
   <div class="card" style="margin-top:14px"><h3>변동 예산 <span class="muted">소비 분석에 쓰이는 예산</span></h3>
   <div class="tbl-wrap"><table class="tbl"><thead><tr><th>항목</th><th class="num">이 달 예산</th><th class="num">실제</th><th class="num">남음</th></tr></thead><tbody>
   <tr><td>변동지출 전체 <span class="muted">(월별 내역의 변동지출 예산 잔액)</span></td><td class="num"><input class="cell" inputmode="numeric" data-keep="varb" data-change="varBudget" value="${C.variableBudget(S, ym) ? won(C.variableBudget(S, ym)) : ""}"></td><td class="num">${won(C.monthSummary(S, ym).variable)}</td><td class="num">${won(C.variableBudget(S, ym) - C.monthSummary(S, ym).variable)}</td></tr>
   ${flex.map((g) => { const a = ana[g.id]; return `<tr><td>${esc(g.name)}</td><td class="num"><input class="cell" inputmode="numeric" data-keep="gb-${g.id}" data-change="groupBudget" data-id="${g.id}" value="${a.budget ? won(a.budget) : ""}"></td><td class="num">${won(a.actual)}</td><td class="num ${a.remain < 0 ? "neg" : ""}">${a.budget ? won(a.remain) : "—"}</td></tr>`; }).join("")}
   </tbody></table></div></div>`;
+}
+
+function fixedBudgetTable(ym, b) {
+  const cols = b.cols, A = C.budgetActuals(S, ym);
+  const sum = (key, arr) => arr.reduce((t, x) => t + (Number(x[key]) || 0), 0);
+  const diffCell = (bud, act) => `<td class="num ${bud - act < 0 ? "neg" : act ? "pos" : ""}">${bud || act ? wonS(bud - act) : ""}</td>`;
+  const linkBtn = (l, r) => `<button class="btn sm ${r.linked ? "" : "ghost"}" data-act="editLink" data-id="${l.id}" title="내역과 연결">${r.linked ? `🔗 ${esc(C.linkTokens(l.link).join(", "))}` : "직접 입력"}</button>`;
+  let gBud = Object.fromEntries(cols.map((c) => [c.key, 0])), gAct = { ...gBud };
+  const body = b.groups.map((g) => {
+    const lines = b.lines.filter((l) => l.group === g.id), un = A.unlinked[g.id];
+    const act = Object.fromEntries(cols.map((c) => [c.key, sum(c.key, lines.map((l) => A.byLine[l.id])) + (un ? un[c.key] : 0)]));
+    const actT = cols.reduce((t, c) => t + act[c.key], 0), budT = lines.reduce((t, l) => t + C.lineTotal(l), 0);
+    cols.forEach((c) => { gBud[c.key] += sum(c.key, lines); gAct[c.key] += act[c.key]; });
+    return `<tr class="grp"><td>${esc(g.name)}</td><td></td>${cols.map((c) => `<td class="num">${won(sum(c.key, lines))}</td>`).join("")}<td class="num">${won(budT)}</td>
+      ${cols.map((c) => `<td class="num">${act[c.key] ? won(act[c.key]) : ""}</td>`).join("")}<td class="num">${won(actT)}</td>${diffCell(budT, actT)}<td></td></tr>
+    ${lines.map((l) => { const r = A.byLine[l.id];
+      return `<tr><td><input class="cell name" data-change="budgetCell" data-id="${l.id}" data-col="name" value="${esc(l.name)}"></td><td>${linkBtn(l, r)}</td>
+      ${cols.map((c) => `<td class="num"><input class="cell" inputmode="numeric" data-change="budgetCell" data-id="${l.id}" data-col="${c.key}" value="${l[c.key] ? won(l[c.key]) : ""}"></td>`).join("")}
+      <td class="num">${won(C.lineTotal(l))}</td>
+      ${r.linked ? cols.map((c) => `<td class="num c-lav">${r[c.key] ? won(r[c.key]) : ""}</td>`).join("")
+        : cols.map((c) => `<td class="num"><input class="cell" inputmode="numeric" data-change="actualCell" data-id="${l.id}" data-col="${c.key}" value="${(l.actual || {})[c.key] ? won(l.actual[c.key]) : ""}" placeholder="—"></td>`).join("")}
+      <td class="num">${r.linked ? `<button class="btn sm ghost" data-act="lineEntries" data-id="${l.id}" title="연결된 내역 보기">${won(r.total)} (${r.entries.length}건)</button>` : won(r.total)}</td>
+      ${diffCell(C.lineTotal(l), r.total)}<td><button class="btn sm ghost" data-act="delBudgetLine" data-id="${l.id}" aria-label="삭제">✕</button></td></tr>`; }).join("")}
+    ${un && un.total ? `<tr class="click" data-act="lineEntries" data-g="${g.id}"><td colspan="2" class="muted">↳ 연결 안 된 지출 ${un.entries.length}건 (눌러서 보기)</td>${cols.map(() => "<td></td>").join("")}<td></td>${cols.map((c) => `<td class="num muted">${un[c.key] ? won(un[c.key]) : ""}</td>`).join("")}<td class="num muted">${won(un.total)}</td><td></td><td></td></tr>` : ""}`;
+  }).join("");
+  const tb = cols.reduce((t, c) => t + gBud[c.key], 0), ta = cols.reduce((t, c) => t + gAct[c.key], 0);
+  return `<div class="card" style="margin-top:14px"><h3>고정 지출 예산표 <span class="row"><button class="btn sm" data-act="addBudgetLine">+ 항목 추가</button><button class="btn sm ghost" data-act="suggestLinks">연결 추천 채우기</button><button class="btn sm ghost" data-act="saveTemplate">이 예산을 기본값으로 저장</button></span></h3>
+  <p class="muted" style="margin-top:-4px">🔗 연결: 항목에 소분류나 내용 키워드를 연결하면 이번 달 내역에서 실제 금액이 자동으로 채워져요 (보라색). 연결하지 않은 항목은 실제 칸에 직접 적으세요. 사람별 실제 금액은 결제수단의 주인 기준이에요.</p>
+  <div class="tbl-wrap"><table class="tbl"><thead>
+  <tr><th rowspan="2">항목</th><th rowspan="2">연결</th><th colspan="${cols.length + 1}" style="text-align:center;background:#FAF8FD">예산</th><th colspan="${cols.length + 1}" style="text-align:center;background:#F3EEFB">이번 달 실제</th><th rowspan="2" class="num">차이<br><span class="muted" style="font-weight:400">(예산−실제)</span></th><th rowspan="2"></th></tr>
+  <tr>${cols.map((c) => `<th class="num">${esc(c.name)}</th>`).join("")}<th class="num">합계</th>${cols.map((c) => `<th class="num">${esc(c.name)}</th>`).join("")}<th class="num">합계</th></tr></thead>
+  <tbody>${body}</tbody>
+  <tfoot><tr><td>합계</td><td></td>${cols.map((c) => `<td class="num">${won(gBud[c.key])}</td>`).join("")}<td class="num">${won(tb)}</td>${cols.map((c) => `<td class="num">${won(gAct[c.key])}</td>`).join("")}<td class="num">${won(ta)}</td>${diffCell(tb, ta)}<td></td></tr></tfoot></table></div></div>`;
+}
+function saveLineField(id, field, value) { // 이 달 예산 + (같은 항목이 있으면) 기본 예산에도 연결 저장
+  const lines = ensureMonthLines(); if (!lines[id]) return;
+  lines[id][field] = value;
+  const ps = [store.setMonth(ui.ym, ["budget", "lines"], lines)];
+  if (field === "link") { const tpl = (M().budgetTemplate || []).map((l) => (l.id === id ? { ...l, link: value } : l)); ps.push(store.setMaster(["budgetTemplate"], tpl)); }
+  return Promise.all(ps);
+}
+function linkModal(id) {
+  const l = C.budgetLines(S, ui.ym).find((x) => x.id === id); if (!l) return;
+  modal = { kind: "link", id, value: modal && modal.kind === "link" && modal.id === id ? modal.value : (l.link || "") };
+  const toks = C.linkTokens(modal.value), sug = C.suggestLink(M(), l.name);
+  const accs = M().accounts || {};
+  const g = (M().budgetGroups || []).find((x) => x.id === l.group);
+  const pool = g && g.match && g.match.field !== "none" ? C.groupEntries(S, ui.ym, g).map((x) => x.e) : C.entriesOf(S, ui.ym).filter((e) => e.type === "expense" || e.type === "transfer");
+  const hits = toks.length ? pool.filter((e) => toks.some((t) => e.minor === t || (e.memo || "").includes(t) || (e.toId && accs[e.toId] && accs[e.toId].name.includes(t)))) : [];
+  openModal(`<h3>'${esc(l.name)}' 내역 연결 <button class="btn sm ghost" data-act="close">닫기</button></h3>
+  <p class="muted">'${esc(g ? g.name : "")}' 그룹에 들어가는 이번 달 내역 중 <b>소분류가 같거나</b>, <b>내용·적립 계좌 이름에 키워드가 들어간</b> 것을 이 항목의 실제 금액으로 계산해요. 여러 개는 쉼표(,)로 구분해요.</p>
+  <div class="field"><label>연결할 소분류·키워드</label><input data-change="linkValue" value="${esc(modal.value)}" placeholder="예: 월세 / SH / 청년도약"></div>
+  ${sug && !toks.includes(sug) ? `<div class="row" style="margin:6px 0"><span class="muted">추천:</span><button class="btn sm" data-act="linkAdd" data-v="${esc(sug)}">+ ${esc(sug)}</button></div>` : ""}
+  <div class="muted" style="margin:10px 0 4px">이번 달 미리보기 ${hits.length}건${hits.length ? ` · ${won(hits.reduce((t, e) => t + (e.type === "expense" ? C.consume(e) : Number(e.amount)), 0))}원` : ""} <span>(위 항목이 먼저 가져간 내역은 실제 계산에서 빠질 수 있어요)</span></div>
+  ${hits.length ? `<table class="tbl" style="font-size:13px"><tbody>${hits.slice(0, 15).map((e) => `<tr><td>${md(e.date)}</td><td>${esc(e.memo || e.minor)}</td><td class="muted">${esc(e.minor || "")}</td><td class="num">${won(e.type === "expense" ? C.consume(e) : e.amount)}</td></tr>`).join("")}</tbody></table>` : ""}
+  <div class="actions"><button class="btn primary" data-act="saveLink">저장</button>${l.link ? `<button class="btn ghost" data-act="clearLink">연결 해제 (직접 입력으로)</button>` : ""}<span class="spacer"></span><button class="btn ghost" data-act="close">취소</button></div>`);
+}
+function entriesListModal(title, entries) {
+  ui.listOpen = null;
+  openModal(`<h3>${esc(title)} <button class="btn sm ghost" data-act="close">닫기</button></h3>
+  ${entries.length ? `<table class="tbl"><tbody>${C.sortByDate(entries).map((e) => { const k = C.entryOwnerKey(M(), e); const on = k === "common" ? "공용" : (M().members.find((m) => m.id === k) || {}).name;
+    return `<tr class="click" data-act="editEntry" data-ym="${e.date.slice(0, 7)}" data-id="${e.id}"><td>${esc(e.date)}</td><td>${ownerChip(on)}</td><td>${esc(e.memo || e.minor)}</td><td class="muted">${esc(e.minor || "")}</td><td class="num">${won(e.type === "expense" ? C.consume(e) : e.amount)}</td></tr>`; }).join("")}</tbody></table>` : `<div class="empty">내역이 없어요</div>`}`, true);
 }
 
 // ───────────────────────── 계좌·적금 ─────────────────────────
@@ -792,7 +847,24 @@ document.addEventListener("click", async (ev) => {
     }
     case "copyPrevBudget": {
       const prev = C.budgetLines(S, C.addMonths(ui.ym, -1));
-      return run(store.setMonth(ui.ym, ["budget", "lines"], Object.fromEntries(prev.map((l, i) => [l.id, { ...l, order: i }]))), "지난달 예산을 복사했어요");
+      return run(store.setMonth(ui.ym, ["budget", "lines"], Object.fromEntries(prev.map(({ actual, ...l }, i) => [l.id, { ...l, order: i }]))), "지난달 예산을 복사했어요");
+    }
+    case "editLink": return linkModal(d.id);
+    case "linkAdd": modal.value = [...C.linkTokens(modal.value), d.v].join(", "); return linkModal(modal.id);
+    case "saveLink": { const v = C.linkTokens(modal.value).join(", "); const id = modal.id; closeModal(); return run(saveLineField(id, "link", v), v ? "연결했어요" : "연결을 해제했어요"); }
+    case "clearLink": { const id = modal.id; closeModal(); return run(saveLineField(id, "link", ""), "연결을 해제했어요"); }
+    case "lineEntries": {
+      const A = C.budgetActuals(S, ui.ym);
+      if (d.g) { const g = (M().budgetGroups || []).find((x) => x.id === d.g); return entriesListModal(`${g ? g.name : ""} · 연결 안 된 지출`, A.unlinked[d.g].entries); }
+      const l = C.budgetLines(S, ui.ym).find((x) => x.id === d.id); return entriesListModal(`${l ? l.name : ""} · 연결된 내역`, A.byLine[d.id].entries);
+    }
+    case "suggestLinks": {
+      const lines = ensureMonthLines(); let n = 0;
+      for (const l of Object.values(lines)) if (!C.linkTokens(l.link).length && !(l.actual && Object.values(l.actual).some(Boolean))) { const sgt = C.suggestLink(M(), l.name); if (sgt) { l.link = sgt; n++; } }
+      if (!n) return toast("추천할 항목이 없어요");
+      if (!confirm(`연결이 없는 ${n}개 항목에 이름으로 추천 연결을 채울까요? (기본 예산에도 저장돼요)`)) return;
+      const tpl = (M().budgetTemplate || []).map((t) => (lines[t.id] && !C.linkTokens(t.link).length ? { ...t, link: lines[t.id].link } : t));
+      await run(Promise.all([store.setMonth(ui.ym, ["budget", "lines"], lines), store.setMaster(["budgetTemplate"], tpl)]), `${n}개 항목을 연결했어요. 결과를 확인해 주세요`); return;
     }
     case "addBudgetLine": {
       const groups = (M().budgetGroups || []).filter((g) => g.fixed);
@@ -803,7 +875,7 @@ document.addEventListener("click", async (ev) => {
       return run(store.setMonth(ui.ym, ["budget", "lines"], lines));
     }
     case "delBudgetLine": { const lines = ensureMonthLines(); delete lines[d.id]; return run(store.setMonth(ui.ym, ["budget", "lines"], lines)); }
-    case "saveTemplate": if (confirm("이 달 예산표를 앞으로의 기본 예산으로 저장할까요?")) return run(store.setMaster(["budgetTemplate"], C.budgetLines(S, ui.ym).map(({ order, ...l }) => l)), "기본 예산으로 저장했어요"); return;
+    case "saveTemplate": if (confirm("이 달 예산표를 앞으로의 기본 예산으로 저장할까요?")) return run(store.setMaster(["budgetTemplate"], C.budgetLines(S, ui.ym).map(({ order, actual, ...l }) => l)), "기본 예산으로 저장했어요"); return;
     case "delMethod": return deleteMethods([d.id]);
     case "delMethods": return deleteMethods([...ui.selMethods]);
     case "offMethods": {
@@ -880,6 +952,12 @@ document.addEventListener("change", async (ev) => {
       l[d.col] = d.col === "name" ? el.value : toNum(el.value);
       return run(store.setMonth(ui.ym, ["budget", "lines"], lines));
     }
+    case "actualCell": {
+      const lines = ensureMonthLines(); const l = lines[d.id]; if (!l) return;
+      l.actual = { ...(l.actual || {}), [d.col]: toNum(el.value) };
+      return run(store.setMonth(ui.ym, ["budget", "lines"], lines));
+    }
+    case "linkValue": if (modal && modal.kind === "link") { modal.value = el.value; linkModal(modal.id); } return;
     case "varBudget": return run(store.setMonth(ui.ym, ["budget", "variable"], toNum(el.value)));
     case "groupBudget": return run(store.setMonth(ui.ym, ["budget", "groupBudget", d.id], toNum(el.value)));
     case "salary": return run(store.setMaster(["tax", "salary", d.id], toNum(el.value)), "저장했어요");
