@@ -47,6 +47,9 @@ function applyOwnerColors() {
   const root = document.documentElement.style;
   ownerKeys().forEach((o, i) => { const [, bg, fg] = OWNER_PALETTE[ownerColor(o.key, i)]; root.setProperty(`--own-${o.cls}-bg`, bg); root.setProperty(`--own-${o.cls}-fg`, fg); });
 }
+// 계좌 이름 앞의 "(이름)" 접두어 — 구분을 고르면 자동으로 붙음
+const stripOwner = (name) => { const m = /^\((.+?)\)\s*/.exec(name || ""); return m && owners().includes(m[1]) ? name.slice(m[0].length) : (name || ""); };
+const withOwner = (owner, base) => (owner && owner !== "공용" ? `(${owner})` : "") + String(base || "").trim();
 const ownerChip = (o) => `<span class="chip ${ownerCls(o)}">${esc(o || "—")}</span>`;
 const owners = () => ["공용", ...M().members.map((m) => m.name)];
 const opt = (list, sel) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(sel) ? " selected" : ""}>${esc(t)}</option>`).join("");
@@ -300,7 +303,7 @@ function savingCard(a) {
     <span>기간</span><span>${esc(sv.start || "")} ~ ${esc(sv.end || "자유")}</span>${i.expected ? `<span>만기 예상 수령액</span><span>${won(i.expected)}원 (세후이자 ${won(i.afterTax)})</span>` : ""}</div>
     ${i.alerts.slice(-3).map((x) => `<div class="alert" style="margin:0">${Number(x.ym.slice(5))}월 ${won(x.need)}원 납입 기록 없음<span class="spacer"></span><button class="btn sm" data-act="payDeposit" data-id="${a.id}" data-ym="${x.ym}" data-amt="${x.need}">기록</button></div>`).join("")}
     ${i.alerts.length > 3 ? `<div class="muted">외 ${i.alerts.length - 3}건 더</div>` : ""}
-    <div class="row">${status === "진행" ? `<button class="btn sm ${i.matured ? "" : "ghost"}" data-act="closeSav" data-id="${a.id}">만기·해지 처리</button>` : ""}<span class="spacer"></span>${i.flex ? "" : `<button class="btn sm ghost" data-act="history" data-id="${a.id}">입출금 내역</button>`}</div>
+    <div class="row">${status !== "만기" && status !== "해지" ? `<button class="btn sm ${i.matured ? "" : "ghost"}" data-act="closeSav" data-id="${a.id}">만기·해지 처리</button>` : ""}<span class="spacer"></span>${i.flex ? "" : `<button class="btn sm ghost" data-act="history" data-id="${a.id}">입출금 내역</button>`}</div>
   </div>`;
 }
 
@@ -370,13 +373,13 @@ function settings() {
   </details>
   <details class="set"><summary>결제수단 (구분) · 카드 실적 목표</summary>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>이름</th><th>구분</th><th>유형</th><th>결제 계좌</th><th class="num">월 실적 목표</th><th>사용</th></tr></thead><tbody>
-    ${C.methodsList(m).map((x) => `<tr><td><input class="cell name" data-change="method" data-id="${x.id}" data-k="name" value="${esc(x.name)}"></td>
+    ${C.methodsList(m).map((x) => `<tr><td><div class="row" style="flex-wrap:nowrap;gap:4px">${x.owner && x.owner !== "공용" ? `<span class="chip ${ownerCls(x.owner)}">(${esc(x.owner)})</span>` : ""}<input class="cell name" data-change="method" data-id="${x.id}" data-k="name" value="${esc(stripOwner(x.name))}" placeholder="예: 현대 신용"></div></td>
     <td><select data-change="method" data-id="${x.id}" data-k="owner">${opt(owners().map((o) => [o, o]), x.owner)}</select></td>
     <td><select data-change="method" data-id="${x.id}" data-k="type">${opt(Object.entries(MTYPES), x.type)}</select></td>
     <td><select data-change="method" data-id="${x.id}" data-k="accountId">${opt(accOpts, x.accountId)}</select></td>
     <td class="num"><input class="cell" inputmode="numeric" data-change="method" data-id="${x.id}" data-k="target" value="${x.target ? won(x.target) : ""}"></td>
     <td><input type="checkbox" data-change="method" data-id="${x.id}" data-k="active" ${x.active !== false ? "checked" : ""}></td></tr>`).join("")}
-    </tbody></table></div><div class="row" style="margin-top:8px"><button class="btn sm" data-act="addMethod">+ 결제수단 추가</button><span class="muted">결제 계좌를 정해두면 지출 입력 때 자동으로 채워져요.</span></div>
+    </tbody></table></div><div class="row" style="margin-top:8px"><button class="btn sm" data-act="addMethod">+ 결제수단 추가</button><span class="muted">이름 앞의 (준희)·(창민)은 구분에 맞춰 자동으로 붙어요. 결제 계좌를 정해두면 지출 입력 때 자동으로 채워져요.</span></div>
   </details>
   <details class="set"><summary>분류 (대분류·소분류)</summary>
     <p class="muted">소분류는 쉼표(,)로 구분해요. 기본 구분은 지출 입력 시 처음 선택되는 값이에요.</p>
@@ -564,8 +567,8 @@ function drawAccountModal() {
   if (a.kind === "적금" && !a.savings) a.savings = { start: C.todayStr(), end: "", monthly: 0, rate: 0, tax: 0.154, method: "단리", payDay: 1, status: "진행" };
   const sv = a.savings || {};
   openModal(`<form data-form="account"><h3>${id ? "계좌 수정" : "계좌 추가"}</h3><div class="form">
-  <div class="field"><label>계좌명</label><input name="name" value="${esc(a.name)}"><div class="err" id="err-name"></div></div>
-  <div class="field"><label>구분</label><select name="owner">${opt(owners().map((o) => [o, o]), a.owner)}</select></div>
+  <div class="field"><label>구분</label><select name="owner" data-achange="owner">${opt(owners().map((o) => [o, o]), a.owner)}</select></div>
+  <div class="field"><label>계좌명 <span class="muted">(구분이 이름 앞에 자동으로 붙어요)</span></label><div class="row" style="flex-wrap:nowrap;gap:6px">${a.owner && a.owner !== "공용" ? `<span class="chip ${ownerCls(a.owner)}">(${esc(a.owner)})</span>` : ""}<input name="name" value="${esc(stripOwner(a.name))}" placeholder="예: 빙고 적금" style="flex:1"></div><div class="err" id="err-name"></div></div>
   <div class="field"><label>종류</label><select name="kind" data-achange="kind">${opt(KINDS.map((k) => [k, k]), a.kind)}</select></div>
   <div class="field"><label>은행</label><input name="bank" value="${esc(a.bank)}"></div>
   <div class="field"><label>계좌번호 (선택)</label><input name="number" value="${esc(a.number)}"></div>
@@ -582,7 +585,7 @@ function drawAccountModal() {
   <div class="field"><label>이자 과세 (%)</label><input name="sv.tax" inputmode="decimal" value="${Math.round((sv.tax || 0) * 1000) / 10}"></div>
   <div class="field"><label>방식</label><select name="sv.method">${opt([["단리", "단리"], ["월복리", "월복리"]], sv.method)}</select></div>
   <label class="check full"><input type="checkbox" name="sv.flex" ${(sv.flex != null ? sv.flex : sv.openEnded) ? "checked" : ""}> 중간에 꺼내 쓰는 <b>잔액 관리형</b> (경조금·여행적금처럼 넣고 빼며 잔액을 관리)</label>
-  <div class="field"><label>상태</label><select name="sv.status">${opt([["진행", "진행"], ["만기", "만기 (수령 완료)"], ["해지", "해지"]], sv.status || "진행")}</select></div>` : ""}
+  <div class="field"><label>상태</label><select name="sv.status">${opt([["진행", "진행"], ["만기확인", "만기 확인 필요"], ["만기", "만기 (수령 완료)"], ["해지", "해지"]], sv.status || "진행")}</select></div>` : ""}
   <label class="check full"><input type="checkbox" name="active" ${a.active !== false ? "checked" : ""}> 사용 중인 계좌</label>
   </div><div class="actions"><button class="btn primary" type="submit">저장</button><button class="btn ghost" type="button" data-act="close">취소</button><span class="spacer"></span>${id ? `<button class="btn danger" type="button" data-act="delAccount">삭제</button>` : ""}</div></form>`);
 }
@@ -664,10 +667,17 @@ function unpaidModal() {
 }
 
 // ───────────────────────── 이벤트 ─────────────────────────
+// 창 바깥 클릭으로 닫기: 누른 곳과 뗀 곳이 모두 바깥일 때만 (입력칸에서 드래그하다 바깥에서 떼면 닫히지 않게)
+let pressedOnBg = false, pressAt = null;
+document.addEventListener("pointerdown", (ev) => { pressedOnBg = !!(ev.target.classList && ev.target.classList.contains("modal-bg")); pressAt = [ev.clientX, ev.clientY]; }, true);
+const dragged = (ev) => pressAt && Math.hypot(ev.clientX - pressAt[0], ev.clientY - pressAt[1]) > 6;
+const ROW_ACTS = new Set(["editEntry", "editAccount", "history"]);
 document.addEventListener("click", async (ev) => {
   const el = ev.target.closest("[data-act]"); if (!el) return;
   const act = el.dataset.act, d = el.dataset;
-  if (act === "closeBg" && ev.target !== el) return;
+  if (act === "closeBg" && (ev.target !== el || !pressedOnBg)) return;
+  // 표의 글자를 드래그로 선택한 경우엔 행 클릭(수정 창 열기)으로 보지 않음
+  if (ROW_ACTS.has(act) && el.tagName === "TR" && dragged(ev)) return;
   switch (act) {
     case "login": return run(store.login());
     case "logout": return run(store.logout());
@@ -822,6 +832,15 @@ document.addEventListener("change", async (ev) => {
     case "goalRate": return run(store.setMaster(["goals", "savingRate"], toNum(el.value) / 100), "저장했어요");
     case "goalList": return run(store.setMaster(["goals", d.k], el.value.split("\n").map((s) => s.trim()).filter(Boolean)), "저장했어요");
     case "method": {
+      const cur = m.methods[d.id];
+      if (d.k === "name" || d.k === "owner") { // 이름 앞 "(이름)"은 구분에 맞춰 자동으로 붙음
+        const owner = d.k === "owner" ? el.value : cur.owner;
+        const base = stripOwner(d.k === "name" ? el.value : cur.name).trim();
+        if (!base) { alert("결제수단 이름을 입력하세요"); return render(); }
+        const name = withOwner(owner, base);
+        if (C.methodsList(m).some((x) => x.id !== d.id && x.name === name)) { alert(`'${name}' 결제수단이 이미 있어요`); return render(); }
+        return run(store.setMaster(["methods", d.id], { ...cur, owner, name }), "저장했어요");
+      }
       const v = el.type === "checkbox" ? el.checked : d.k === "target" ? toNum(el.value) : el.value;
       return run(store.setMaster(["methods", d.id, d.k], v), "저장했어요");
     }
@@ -884,7 +903,9 @@ document.addEventListener("submit", async (ev) => {
   }
   if (f.dataset.form === "account") {
     const a = readAccountForm();
-    if (!a.name.trim()) { $("#err-name").textContent = "계좌명을 입력하세요"; return; }
+    if (!stripOwner(a.name).trim()) { $("#err-name").textContent = "계좌명을 입력하세요"; return; }
+    a.name = withOwner(a.owner, stripOwner(a.name));
+    if (C.accountsList(M()).some((x) => x.id !== a.id && x.name === a.name)) { $("#err-name").textContent = `'${a.name}' 계좌가 이미 있어요`; return; }
     if (a.kind === "적금" && !a.savings) a.savings = { start: C.todayStr(), end: "", monthly: 0, rate: 0, tax: 0.154, method: "단리", payDay: 1, status: "진행" };
     if (a.kind !== "적금") delete a.savings;
     if (a.savings) a.savings.openEnded = !a.savings.end;
