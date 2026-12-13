@@ -65,6 +65,25 @@ export function accountBalance(S, acc) {
   return bal;
 }
 
+// 계좌 하나의 입출금 내역 (기준월 이후, 오래된 순) — 잔액 관리용
+export function accountMovements(S, acc) {
+  const from = acc.openingMonth || "0000-00", out = [];
+  for (const ym of Object.keys(S.months).sort()) {
+    if (ym < from) continue;
+    for (const e of entriesOf(S, ym)) {
+      const push = (sign, amount, label) => out.push({ e, ym, date: e.date, sign, amount, label });
+      if (e.type === "income" && e.accountId === acc.id) push(1, n(e.amount), e.memo || e.minor || "수입");
+      if (e.type === "expense" && e.accountId === acc.id) push(-1, cashOut(e), e.memo || e.minor || "지출");
+      if (e.type === "expense" && e.toId === acc.id) push(1, cashOut(e), e.memo || "저축성지출");
+      if (e.type === "transfer" && e.toId === acc.id) push(1, n(e.amount), e.memo || "이체 입금");
+      if (e.type === "transfer" && e.fromId === acc.id) push(-1, n(e.amount), e.memo || "이체 출금");
+    }
+  }
+  out.sort((a, b) => (a.date + (a.e.createdAt || "")).localeCompare(b.date + (b.e.createdAt || "")));
+  let bal = n(acc.opening);
+  for (const m of out) { bal += m.sign * m.amount; m.balance = bal; }
+  return out;
+}
 export function assetSummary(S) {
   const res = { cash: 0, savings: 0, invest: 0, byOwner: {}, list: [] };
   for (const a of accountsList(S.master)) {
@@ -110,6 +129,9 @@ export function savingsInfo(S, acc, today = todayStr()) {
     }
   }
   const balance = accountBalance(S, acc);
+  const moves = accountMovements(S, acc);
+  const inflow = moves.filter((m) => m.sign > 0).reduce((t, m) => t + m.amount, 0);
+  const outflow = moves.filter((m) => m.sign < 0).reduce((t, m) => t + m.amount, 0);
   // 만기 예상 (엑셀 Q·R·S열과 동일한 공식)
   let interest = 0, principal = 0;
   if (total && n(sv.monthly)) {
@@ -126,7 +148,8 @@ export function savingsInfo(S, acc, today = todayStr()) {
   const elapsed = total ? Math.min(total, Math.max(0, total - (end < today ? 0 : datedifM(today, end)))) : null; // 엑셀: 가입기간 − 남은기간
   return {
     total, elapsed, remain: total != null ? Math.max(0, total - elapsed) : null,
-    balance, deposits, alerts, principal, interest, afterTax,
+    balance, deposits, alerts, principal, interest, afterTax, moves, inflow, outflow,
+    flex: sv.flex != null ? !!sv.flex : !!sv.openEnded,
     expected: total ? principal + afterTax : null,
     term: total == null ? "자유" : total > 37 ? "장기" : total < 36 ? "단기" : "중기",
     matured: !!end && end < today,
