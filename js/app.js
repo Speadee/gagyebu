@@ -96,12 +96,22 @@ function focusKey(el) {
 }
 const setOpen = (key) => `data-set="${key}"${ui.openSets.has(key) ? " open" : ""}`;
 document.addEventListener("toggle", (ev) => { const k = ev.target.dataset && ev.target.dataset.set; if (k) ev.target.open ? ui.openSets.add(k) : ui.openSets.delete(k); }, true);
+function monthPicker() {
+  const y = ui.pickYear, now = C.todayStr().slice(0, 7);
+  const has = new Set(Object.keys(S.months || {}).filter((ym) => C.entriesOf(S, ym).length));
+  return `<div class="month-pop" role="dialog" aria-label="월 선택">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px"><button class="icon-btn" data-act="pickYear" data-k="-1" aria-label="이전 해">‹</button><b>${y}년</b><button class="icon-btn" data-act="pickYear" data-k="1" aria-label="다음 해">›</button></div>
+    <div class="month-grid">${Array.from({ length: 12 }, (_, i) => { const ym = `${y}-${String(i + 1).padStart(2, "0")}`;
+      return `<button class="${ym === ui.ym ? "on" : ""} ${ym === now ? "now" : ""}" data-act="pickMonth" data-ym="${ym}">${i + 1}월${has.has(ym) ? '<i class="dot"></i>' : ""}</button>`; }).join("")}</div>
+    <div class="row" style="margin-top:10px"><span class="muted" style="font-size:12px"><i class="dot" style="position:static;display:inline-block;margin-right:4px"></i>기록 있는 달</span><span class="spacer"></span><button class="btn sm" data-act="pickMonth" data-ym="${now}">이번 달로</button></div>
+  </div>`;
+}
 function shell(body) {
   const name = user.displayName || user.email;
   return `${isDemo ? `<div class="demo-bar">데모 모드예요. 입력한 내용은 이 브라우저에만 저장돼요. (js/config.js에 Firebase 설정을 넣으면 실제 모드로 바뀌어요)</div>` : ""}
   <header class="top"><div class="top-in">
     <div class="brand"><span class="dot"></span>우리집 가계부</div>
-    <div class="month-nav"><button class="icon-btn" data-act="prevMonth" aria-label="이전 달">‹</button><b>${ymLabel(ui.ym)}</b><button class="icon-btn" data-act="nextMonth" aria-label="다음 달">›</button></div>
+    <div class="month-nav"><button class="icon-btn" data-act="prevMonth" aria-label="이전 달">‹</button><button class="month-label" data-act="toggleMonthPicker" aria-haspopup="true" aria-expanded="${!!ui.monthPicker}">${ymLabel(ui.ym)} <span class="caret">▾</span></button><button class="icon-btn" data-act="nextMonth" aria-label="다음 달">›</button>${ui.monthPicker ? monthPicker() : ""}</div>
     <div class="who">${esc(name)} ${S && S.master ? `<button class="btn sm ghost" data-act="openColors">🎨 색상</button>` : ""}${isDemo ? `<button class="btn sm ghost" data-act="resetDemo">데모 초기화</button>` : `<button class="btn sm ghost" data-act="logout">로그아웃</button>`}</div>
   </div>
   <nav class="tabs">${VIEWS.map(([k, t]) => `<a href="#/${k}" class="${ui.view === k ? "on" : ""}">${t}</a>`).join("")}</nav></header>
@@ -291,8 +301,8 @@ function assets() {
   return `<h2 class="page">계좌별 잔액</h2>
   <div class="grid g4">${kpi("사용 가능한 현금", as.cash, "입출금 합계", "t-sky")}${kpi("적금·예금", as.savings, "", "t-lav")}${kpi("투자", as.invest, "", "t-peach")}${kpi("합계", as.total, owners().map((o) => `${o} ${won(as.byOwner[o] || 0)}`).join(" · ") + (as.other ? ` · 기타 자산 ${won(as.other)} 별도` : ""), "t-mint")}</div>
   <div class="card" style="margin-top:14px"><h3>입출금·투자·기타 자산 계좌 <button class="btn sm" data-act="editAccount" data-new="1">+ 계좌 추가</button></h3>
-  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>구분</th><th>종류</th><th>은행</th><th>계좌명</th><th>용도</th><th>비고</th><th class="num">기초잔액 (기준월)</th><th class="num">현재 잔액</th></tr></thead><tbody>
-  ${normal.map((a) => `<tr class="click" data-act="editAccount" data-id="${a.id}" style="${a.active === false ? "opacity:.45" : ""}"><td>${ownerChip(a.owner)}</td><td>${esc(a.kind)}</td><td>${esc(a.bank)}</td><td><b>${esc(a.name)}</b></td><td>${esc(a.purpose)}</td><td class="muted">${esc(a.note)}</td><td class="num muted">${won(a.opening)} (${esc(a.openingMonth || "")})</td><td class="num"><b class="${(balOf[a.id] ?? 0) < 0 ? "neg" : ""}">${a.active === false ? "사용 안 함" : won(balOf[a.id])}</b></td></tr>`).join("")}
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>구분</th><th>종류</th><th>은행</th><th>계좌명</th><th>용도</th><th>비고</th><th class="num">기초잔액 (기준월)</th><th class="num">현재 잔액</th><th></th></tr></thead><tbody>
+  ${normal.map((a) => `<tr class="click" data-act="editAccount" data-id="${a.id}" style="${a.active === false ? "opacity:.45" : ""}"><td>${ownerChip(a.owner)}</td><td>${esc(a.kind)}</td><td>${esc(a.bank)}</td><td><b>${esc(a.name)}</b></td><td>${esc(a.purpose)}</td><td class="muted">${esc(a.note)}</td><td class="num muted">${won(a.opening)} (${esc(a.openingMonth || "")})</td><td class="num"><b class="${(balOf[a.id] ?? 0) < 0 ? "neg" : ""}">${a.active === false ? "사용 안 함" : won(balOf[a.id])}</b></td><td><button class="btn sm ghost" data-act="history" data-id="${a.id}">내역</button></td></tr>`).join("")}
   </tbody></table></div><p class="muted">잔액 = 기초잔액 + 입금 − 출금(실지출) ± 이체. 기초잔액은 '기준월' 1일 시점의 실제 통장 잔액을 넣어주세요.<br>보증금·빌려준 돈처럼 돌려받을 돈은 종류를 '기타 자산'으로 만들어 두세요. 맡길 때와 돌려받을 때 모두 <b>이체</b>로 기록하면 수입·지출로 잡히지 않고, 현금성 자산 합계에서도 빠져요.</p></div>
   <h2 class="page">적금·예금 <button class="btn sm" data-act="editAccount" data-new="1" data-kind="적금">+ 적금 추가</button></h2>
   <div class="grid g3">${savings.map(savingCard).join("")}</div>`;
@@ -665,8 +675,14 @@ function closeSavingsModal(id) {
 }
 function historyModal(id) {
   const a = { id, ...acc(id) }, moves = C.accountMovements(S, a).slice().reverse();
+  const bal = C.accountBalance(S, a);
+  const pending = C.unpaidList(S).filter((e) => e.accountId === id && e.date.slice(0, 7) >= (a.openingMonth || "0000-00"));
+  const pendSum = pending.reduce((t, e) => t + (Number(e.unpaid) || 0), 0);
+  const baseLabel = a.kind === "적금" ? "보정 금액" : a.kind === "기타 자산" ? "맡긴 금액" : "기초 잔액";
   openModal(`<h3>${esc(a.name)} 입출금 내역 <button class="btn sm ghost" data-act="close">닫기</button></h3>
-  <p class="muted">기준 잔액 ${won(a.opening)}원 (${esc(a.openingMonth || "")}부터 기록). 행을 누르면 수정할 수 있어요.</p>
+  <div class="row" style="margin-bottom:6px"><span class="chip gray">${esc(a.kind)}</span>${ownerChip(a.owner)}<span class="muted">${esc(a.bank || "")}</span><span class="spacer"></span><span>현재 잔액 <b class="${bal < 0 ? "neg" : ""}">${won(bal)}원</b></span></div>
+  <p class="muted">${baseLabel} ${won(a.opening)}원 (${esc(a.openingMonth || "")}부터 기록). 행을 누르면 수정할 수 있어요.</p>
+  ${pendSum ? `<div class="alert warn" style="display:block"><b>결제 예정 ${won(pendSum)}원</b> — 아직 이 통장에서 빠져나가지 않은 카드값(미지급) ${pending.length}건이에요. 결제완료하면 잔액에서 빠져요. 빠진 뒤 예상 잔액: <b>${won(bal - pendSum)}원</b></div>` : ""}
   ${moves.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>내용</th><th>종류</th><th class="num">금액</th><th class="num">잔액</th></tr></thead><tbody>
   ${moves.map((m) => `<tr class="click" data-act="editEntry" data-ym="${m.ym}" data-id="${m.e.id}"><td>${esc(m.date)}</td><td>${esc(m.label)}</td><td class="muted">${m.e.type === "transfer" ? "이체" : m.e.type === "income" ? "수입" : SECTIONS[m.e.section] || "지출"}</td><td class="num ${m.sign > 0 ? "pos" : "neg"}">${m.sign > 0 ? "+" : "−"}${won(m.amount)}</td><td class="num">${won(m.balance)}</td></tr>`).join("")}
   </tbody></table></div>` : `<div class="empty">기준월 이후 입출금 기록이 없어요</div>`}`, true);
@@ -689,6 +705,7 @@ document.addEventListener("pointerdown", (ev) => { pressedOnBg = !!(ev.target.cl
 const dragged = (ev) => pressAt && Math.hypot(ev.clientX - pressAt[0], ev.clientY - pressAt[1]) > 6;
 const ROW_ACTS = new Set(["editEntry", "editAccount", "history"]);
 document.addEventListener("click", async (ev) => {
+  if (ui.monthPicker && !ev.target.closest(".month-nav")) { ui.monthPicker = false; render(); }
   const el = ev.target.closest("[data-act]"); if (!el) return;
   const act = el.dataset.act, d = el.dataset;
   if (act === "closeBg" && (ev.target !== el || !pressedOnBg)) return;
@@ -698,6 +715,9 @@ document.addEventListener("click", async (ev) => {
     case "login": return run(store.login());
     case "logout": return run(store.logout());
     case "resetDemo": if (confirm("데모 데이터를 처음 상태로 되돌릴까요?")) store.resetDemo(); return;
+    case "toggleMonthPicker": ui.monthPicker = !ui.monthPicker; ui.pickYear = Number(ui.ym.slice(0, 4)); return render();
+    case "pickYear": ui.pickYear += Number(d.k); return render();
+    case "pickMonth": ui.ym = d.ym; ui.monthPicker = false; return render();
     case "prevMonth": ui.ym = C.addMonths(ui.ym, -1); return render();
     case "nextMonth": ui.ym = C.addMonths(ui.ym, 1); return render();
     case "ledgerTab": ui.ledgerTab = d.k; return render();
@@ -968,4 +988,7 @@ document.addEventListener("input", (ev) => {
   if (neg && before === 0) p = 1;
   try { el.setSelectionRange(p, p); } catch (e) { /* 일부 브라우저 */ }
 });
-document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && $("#modal-root .modal")) closeModal(); });
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && ui.monthPicker) { ui.monthPicker = false; return render(); }
+  if (ev.key === "Escape" && $("#modal-root .modal")) closeModal();
+});

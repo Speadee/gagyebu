@@ -71,7 +71,7 @@ export function accountMovements(S, acc) {
   for (const ym of Object.keys(S.months).sort()) {
     if (ym < from) continue;
     for (const e of entriesOf(S, ym)) {
-      const push = (sign, amount, label) => out.push({ e, ym, date: e.date, sign, amount, label });
+      const push = (sign, amount, label) => { if (amount) out.push({ e, ym, date: e.date, sign, amount, label }); }; // 0원(전액 미지급)은 제외
       if (e.type === "income" && e.accountId === acc.id) push(1, n(e.amount), e.memo || e.minor || "수입");
       if (e.type === "expense" && e.accountId === acc.id) push(-1, cashOut(e), e.memo || e.minor || "지출");
       if (e.type === "expense" && e.toId === acc.id) push(1, cashOut(e), e.memo || "저축성지출");
