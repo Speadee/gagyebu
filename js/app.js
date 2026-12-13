@@ -16,7 +16,7 @@ const VIEWS = [
 ];
 const SECTIONS = { saving: "저축성지출", fixed: "고정지출", variable: "변동지출" };
 const MTYPES = { credit: "신용카드", debit: "체크카드", cash: "현금영수증", transfer: "계좌이체", point: "포인트", other: "기타" };
-const KINDS = ["입출금", "투자", "적금"];
+const KINDS = ["입출금", "투자", "적금", "기타 자산"];
 const OWNER_PALETTE = {
   mint: ["민트", "#DDF3E6", "#2F8257"], pink: ["핑크", "#FCE1EA", "#B4506F"], sky: ["하늘", "#DDEEFC", "#3F78AE"],
   lav: ["라벤더", "#E6DDF7", "#6B53A8"], peach: ["살구", "#FFE9D6", "#B0652A"], lemon: ["레몬", "#FFF3C4", "#8A6D0B"],
@@ -133,12 +133,12 @@ function dashboard() {
     ${kpi("사용 가능한 현금", as.cash, "입출금 계좌 잔액 합계", "")}
     ${kpi("적금·예금", as.savings, "실제 납입 기록 기준", "")}
     ${kpi("투자", as.invest, "투자 계좌 잔액", "")}
-    ${kpi("현금성 자산 합계", as.total, `<a href="#/assets">계좌별 보기 →</a>`, "")}
+    ${kpi("현금성 자산 합계", as.total, `${as.other ? `보증금 등 기타 자산 ${won(as.other)}원 별도 · ` : ""}<a href="#/assets">계좌별 보기 →</a>`, "")}
   </div>
   <div style="margin-top:14px">
     ${unpaid ? `<div class="alert warn"><b>미지급 ${won(unpaid)}원</b><span>아직 계좌에서 빠져나가지 않은 카드값이에요.</span><span class="spacer"></span><button class="btn sm" data-act="openUnpaid">결제 처리하기</button></div>` : ""}
     ${alerts.map((x) => `<div class="alert"><b>${esc(x.a.name)}</b><span>${Number(x.ym.slice(5))}월 납입 기록이 없어요 (${x.paid ? `${won(x.paid)}원만 기록, ` : ""}${won(x.need)}원 부족 · 납입일 ${md(x.due)})</span><span class="spacer"></span><button class="btn sm" data-act="payDeposit" data-id="${x.a.id}" data-ym="${x.ym}" data-amt="${x.need}">납입 기록</button></div>`).join("")}
-    ${matured.map(({ a }) => `<div class="alert info"><b>${esc(a.name)}</b><span>만기일(${esc(a.savings.end)})이 지났어요. 해지·만기 처리했다면 상태를 바꿔주세요.</span><span class="spacer"></span><button class="btn sm" data-act="editAccount" data-id="${a.id}">상태 변경</button></div>`).join("")}
+    ${matured.map(({ a }) => `<div class="alert info"><b>${esc(a.name)}</b><span>만기일(${esc(a.savings.end)})이 지났어요. 받은 돈을 이체로 기록하고 만기 처리하세요.</span><span class="spacer"></span><button class="btn sm" data-act="closeSav" data-id="${a.id}">만기 처리</button></div>`).join("")}
   </div>
   <div class="grid g2" style="margin-top:14px">
     <div class="card"><h3>소비 분석 <span class="muted">예산 대비 · 전월 대비</span></h3>${analysisTable(ana)}</div>
@@ -189,7 +189,7 @@ function calendarView(cal) {
 }
 function cardMini(rows) {
   if (!rows.length) return `<div class="empty">실적 목표가 있는 카드가 없어요</div>`;
-  return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>카드</th><th class="num">사용</th><th class="num">목표</th><th style="width:28%">달성</th></tr></thead><tbody>
+  return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>카드</th><th class="num">실적</th><th class="num">목표</th><th style="width:28%">달성</th></tr></thead><tbody>
   ${rows.map((c) => `<tr><td>${esc(c.name)}</td><td class="num">${won(c.spent)}</td><td class="num">${c.target ? won(c.target) : "—"}</td><td>${c.target ? bar(c.spent / c.target, c.spent >= c.target ? "ok" : "") : ""}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
@@ -275,11 +275,11 @@ function assets() {
   const savings = accs.filter((a) => a.kind === "적금");
   const balOf = Object.fromEntries(as.list.map((a) => [a.id, a.balance]));
   return `<h2 class="page">계좌별 잔액</h2>
-  <div class="grid g4">${kpi("사용 가능한 현금", as.cash, "입출금 합계", "t-sky")}${kpi("적금·예금", as.savings, "", "t-lav")}${kpi("투자", as.invest, "", "t-peach")}${kpi("합계", as.total, owners().map((o) => `${o} ${won(as.byOwner[o] || 0)}`).join(" · "), "t-mint")}</div>
-  <div class="card" style="margin-top:14px"><h3>입출금·투자 계좌 <button class="btn sm" data-act="editAccount" data-new="1">+ 계좌 추가</button></h3>
+  <div class="grid g4">${kpi("사용 가능한 현금", as.cash, "입출금 합계", "t-sky")}${kpi("적금·예금", as.savings, "", "t-lav")}${kpi("투자", as.invest, "", "t-peach")}${kpi("합계", as.total, owners().map((o) => `${o} ${won(as.byOwner[o] || 0)}`).join(" · ") + (as.other ? ` · 기타 자산 ${won(as.other)} 별도` : ""), "t-mint")}</div>
+  <div class="card" style="margin-top:14px"><h3>입출금·투자·기타 자산 계좌 <button class="btn sm" data-act="editAccount" data-new="1">+ 계좌 추가</button></h3>
   <div class="tbl-wrap"><table class="tbl"><thead><tr><th>구분</th><th>종류</th><th>은행</th><th>계좌명</th><th>용도</th><th>비고</th><th class="num">기초잔액 (기준월)</th><th class="num">현재 잔액</th></tr></thead><tbody>
   ${normal.map((a) => `<tr class="click" data-act="editAccount" data-id="${a.id}" style="${a.active === false ? "opacity:.45" : ""}"><td>${ownerChip(a.owner)}</td><td>${esc(a.kind)}</td><td>${esc(a.bank)}</td><td><b>${esc(a.name)}</b></td><td>${esc(a.purpose)}</td><td class="muted">${esc(a.note)}</td><td class="num muted">${won(a.opening)} (${esc(a.openingMonth || "")})</td><td class="num"><b class="${(balOf[a.id] ?? 0) < 0 ? "neg" : ""}">${a.active === false ? "사용 안 함" : won(balOf[a.id])}</b></td></tr>`).join("")}
-  </tbody></table></div><p class="muted">잔액 = 기초잔액 + 입금 − 출금(실지출) ± 이체. 기초잔액은 '기준월' 1일 시점의 실제 통장 잔액을 넣어주세요.</p></div>
+  </tbody></table></div><p class="muted">잔액 = 기초잔액 + 입금 − 출금(실지출) ± 이체. 기초잔액은 '기준월' 1일 시점의 실제 통장 잔액을 넣어주세요.<br>보증금·빌려준 돈처럼 돌려받을 돈은 종류를 '기타 자산'으로 만들어 두세요. 맡길 때와 돌려받을 때 모두 <b>이체</b>로 기록하면 수입·지출로 잡히지 않고, 현금성 자산 합계에서도 빠져요.</p></div>
   <h2 class="page">적금·예금 <button class="btn sm" data-act="editAccount" data-new="1" data-kind="적금">+ 적금 추가</button></h2>
   <div class="grid g3">${savings.map(savingCard).join("")}</div>`;
 }
@@ -300,7 +300,7 @@ function savingCard(a) {
     <span>기간</span><span>${esc(sv.start || "")} ~ ${esc(sv.end || "자유")}</span>${i.expected ? `<span>만기 예상 수령액</span><span>${won(i.expected)}원 (세후이자 ${won(i.afterTax)})</span>` : ""}</div>
     ${i.alerts.slice(-3).map((x) => `<div class="alert" style="margin:0">${Number(x.ym.slice(5))}월 ${won(x.need)}원 납입 기록 없음<span class="spacer"></span><button class="btn sm" data-act="payDeposit" data-id="${a.id}" data-ym="${x.ym}" data-amt="${x.need}">기록</button></div>`).join("")}
     ${i.alerts.length > 3 ? `<div class="muted">외 ${i.alerts.length - 3}건 더</div>` : ""}
-    ${i.flex ? "" : `<div class="row"><span class="spacer"></span><button class="btn sm ghost" data-act="history" data-id="${a.id}">입출금 내역</button></div>`}
+    <div class="row">${status === "진행" ? `<button class="btn sm ${i.matured ? "" : "ghost"}" data-act="closeSav" data-id="${a.id}">만기·해지 처리</button>` : ""}<span class="spacer"></span>${i.flex ? "" : `<button class="btn sm ghost" data-act="history" data-id="${a.id}">입출금 내역</button>`}</div>
   </div>`;
 }
 
@@ -309,7 +309,7 @@ function cards() {
   const ym = ui.ym, year = ym.slice(0, 4), rows = C.cardPerformance(S, ym);
   const mem = M().members;
   return `<h2 class="page">${ymLabel(ym)} 카드별 실적</h2>
-  <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>결제수단</th><th>구분</th><th>유형</th><th>결제 계좌</th><th class="num">사용(결제−할인)</th><th class="num">미지급</th><th class="num">실적 목표</th><th style="width:16%">달성률</th><th class="num">목표 대비</th><th></th></tr></thead><tbody>
+  <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>결제수단</th><th>구분</th><th>유형</th><th>결제 계좌</th><th class="num">실적 (결제금액)</th><th class="num">미지급</th><th class="num">실적 목표</th><th style="width:16%">달성률</th><th class="num">목표 대비</th><th></th></tr></thead><tbody>
   ${rows.map((c) => `<tr><td><b>${esc(c.name)}</b></td><td>${ownerChip(c.owner)}</td><td>${MTYPES[c.type] || c.type}</td><td>${esc(accName(c.accountId))}</td><td class="num">${won(c.spent)}</td><td class="num c-peach">${c.unpaid ? won(c.unpaid) : ""}</td><td class="num">${c.target ? won(c.target) : "—"}</td><td>${c.target ? bar(c.spent / c.target, c.spent >= c.target ? "ok" : "") : ""}</td><td class="num ${c.target && c.gap < 0 ? "neg" : "pos"}">${c.target ? wonS(c.gap) : ""}</td>
   <td>${c.unpaid ? `<button class="btn sm" data-act="clearMethod" data-id="${c.id}">미지급 모두 결제완료</button>` : ""}</td></tr>`).join("")}
   </tbody></table></div><p class="muted">'결제완료'를 누르면 미지급이 0이 되고, 그만큼 결제 계좌 잔액에서 빠져요. 실적 목표·결제 계좌는 설정 > 결제수단에서 바꿀 수 있어요.</p></div>
@@ -464,7 +464,8 @@ function drawEntryModal(errors = {}) {
     const subs = ((m.categories.income || [])[0] || { subs: [] }).subs;
     body = `<div class="field full"><label>구분</label><div class="seg">${[["fixed", "고정수입"], ["extra", "부가수입"]].map(([k, t]) => `<button type="button" class="${e.section === k ? "on" : ""}" data-act="mSection" data-k="${k}">${t}</button>`).join("")}</div></div>
     <div class="field"><label>날짜</label><input type="date" name="date" value="${esc(e.date)}">${er("date")}</div>
-    <div class="field"><label>소분류</label><select name="minor">${opt([["", "선택"], ...subs.map((s) => [s, s])], e.minor)}</select>${er("minor")}</div>
+    <div class="field"><label>소분류</label><select name="minor" data-mchange="minor">${opt([["", "선택"], ...subs.map((s) => [s, s])], e.minor)}</select>${er("minor")}</div>
+    ${C.SAVINGS_CLOSE_MINORS.includes(e.minor) ? `<div class="alert warn full" style="margin:0">적금 해지금은 내 돈이 통장끼리 옮겨지는 거라 수입이 아니에요.<span class="spacer"></span><button type="button" class="btn sm" data-act="mToTransfer">이체로 바꾸기</button></div>` : ""}
     <div class="field"><label>입금 계좌 (선택)</label><select name="accountId">${opt([["", "나중에 정하기"], ...accOpts.slice(1)], e.accountId)}</select>${er("accountId")}</div>
     <div class="field"><label>금액</label><input name="amount" inputmode="numeric" value="${e.amount ? won(e.amount) : ""}">${er("amount")}</div>
     <div class="field full"><label>내용</label><input name="memo" value="${esc(e.memo)}" placeholder="예: 12월 월급"></div>`;
@@ -502,6 +503,7 @@ function validateEntry(e) {
     if (e.section === "saving" && e.toId && e.toId === e.accountId) er.toId = "결제 계좌와 같은 계좌예요";
   } else if (e.type === "income") {
     if (!e.minor) er.minor = "소분류를 선택하세요";
+    if (C.SAVINGS_CLOSE_MINORS.includes(e.minor)) er.minor = "적금 해지금은 수입이 아니라 이체로 기록해요 (수입이 부풀려지지 않게)";
   } else {
     if (!e.fromId) er.fromId = "보내는 계좌를 선택하세요";
     if (!e.toId) er.toId = "받는 계좌를 선택하세요";
@@ -569,7 +571,7 @@ function drawAccountModal() {
   <div class="field"><label>계좌번호 (선택)</label><input name="number" value="${esc(a.number)}"></div>
   <div class="field"><label>용도</label><input name="purpose" value="${esc(a.purpose)}"></div>
   <div class="field full"><label>비고</label><input name="note" value="${esc(a.note)}"></div>
-  <div class="field"><label>${a.kind === "적금" ? "보정 금액 (기준월 이전까지 넣은 돈)" : "기초 잔액"}</label><input name="opening" inputmode="numeric" value="${won(a.opening)}"></div>
+  <div class="field"><label>${a.kind === "적금" ? "보정 금액 (기준월 이전까지 넣은 돈)" : a.kind === "기타 자산" ? "맡긴 금액 (예: 보증금)" : "기초 잔액"}</label><input name="opening" inputmode="numeric" value="${won(a.opening)}"></div>
   <div class="field"><label>${a.kind === "적금" ? "기록 시작월 (이 달부터 납입 기록)" : "기준월 (이 달 1일 잔액)"}</label><input type="month" name="openingMonth" value="${esc(a.openingMonth || ui.ym)}"></div>
   ${a.kind === "적금" ? `
   <div class="field"><label>가입일</label><input type="date" name="sv.start" value="${esc(sv.start)}"></div>
@@ -610,6 +612,7 @@ function importModal() {
   ${ms.methods.size ? `<div class="alert info" style="display:block"><b>새로 추가될 결제수단 ${ms.methods.size}개</b> (설정에서 결제 계좌·유형을 확인하세요)<div style="margin-top:6px">${list(ms.methods)}</div></div>` : ""}
   ${ms.accounts.size ? `<div class="alert info" style="display:block"><b>새로 추가될 계좌 ${ms.accounts.size}개</b> (입출금 계좌로 추가돼요)<div style="margin-top:6px">${list(ms.accounts)}</div></div>` : ""}
   ${ms.majors.size || ms.minors.size ? `<div class="alert warn" style="display:block"><b>분류 목록에 없는 이름</b> — 그대로 저장되고 통계에도 들어가요. 필요하면 설정 > 분류에 추가하세요.<div style="margin-top:6px">${list(ms.majors)} ${list(ms.minors)}</div></div>` : ""}
+  ${ms.closing ? `<div class="alert info">엑셀에 수입으로 적힌 '예/적금 해지' ${ms.closing}건은 <b>이체</b>(적금 → 받은 통장)로 들어가요. 수입이 부풀려지지 않아요.</div>` : ""}
   ${ms.saving ? `<div class="alert info">저축성지출 ${ms.saving}건 중 <b>${ms.savingLinked || 0}건</b>은 지출 내용으로 적립 계좌(적금·투자)를 찾아 연결해요. 연결되지 않은 건은 나중에 눌러서 '적립 계좌'를 지정할 수 있어요.</div>` : ""}
   ${ms.noMethod || ms.noAccount ? `<div class="alert warn">결제수단이 빈 지출 ${ms.noMethod}건 · 계좌가 빈 기록 ${ms.noAccount}건은 그대로 들어가요. 나중에 눌러서 채울 수 있어요.</div>` : ""}
   ${warns.length ? `<details style="margin:8px 0"><summary class="muted">확인 필요 ${warns.length}건 (날짜·음수 금액)</summary><div class="muted" style="margin-top:6px">${warns.map(esc).join("<br>")}</div></details>` : ""}
@@ -626,6 +629,20 @@ function colorModal() {
     return `<div class="color-row"><div class="color-head"><span class="chip ${o.cls}">${esc(o.name)}</span><span class="muted">${OWNER_PALETTE[cur][0]}</span></div>
     <div class="swatches">${Object.entries(OWNER_PALETTE).map(([k, [label, bg, fg]]) => `<button class="swatch ${k === cur ? "on" : ""}" style="background:${bg};color:${fg}" data-act="pickColor" data-owner="${o.key}" data-k="${k}" title="${label}" aria-label="${esc(o.name)} ${label}">${k === cur ? "✓" : ""}</button>`).join("")}</div></div>`; }).join("")}
   <div class="actions"><button class="btn ghost" data-act="resetColors">기본 색으로</button></div>`);
+}
+function closeSavingsModal(id) {
+  const a = { id, ...acc(id) }, i = C.savingsInfo(S, a), sv = a.savings || {};
+  const targets = C.accountsList(M()).filter((x) => x.kind !== "적금" && x.active !== false);
+  modal = { kind: "closeSav", id };
+  openModal(`<form data-form="closeSav"><h3>${esc(a.name)} 만기·해지 처리</h3>
+  <p class="muted">원금은 이 적금에서 받는 통장으로 가는 <b>이체</b>로, 이자만 <b>수입</b>으로 기록돼요. 그래서 그 달 수입이 부풀려지지 않아요.</p>
+  <div class="form">
+  <div class="field"><label>날짜</label><input type="date" name="date" value="${C.todayStr()}"></div>
+  <div class="field"><label>처리</label><select name="status">${opt([["만기", "만기 수령"], ["해지", "중도 해지"]], i.matured ? "만기" : "해지")}</select></div>
+  <div class="field full"><label>받는 통장</label><select name="toId">${opt([["", "선택"], ...targets.map((x) => [x.id, x.name])], "")}</select><div class="err" id="err-close"></div></div>
+  <div class="field"><label>원금 (지금 적금 잔액)</label><input name="principal" inputmode="numeric" value="${won(Math.max(0, i.balance))}"></div>
+  <div class="field"><label>이자 (세후, 실제 받은 금액)</label><input name="interest" inputmode="numeric" value="${i.matured && i.afterTax ? won(Math.round(i.afterTax)) : ""}"><div class="help">${i.afterTax ? `만기 예상 세후 이자 ${won(i.afterTax)}원` : "없으면 비워두세요"}</div></div>
+  </div><div class="actions"><button class="btn primary" type="submit">처리하기</button><button class="btn ghost" type="button" data-act="close">취소</button></div></form>`);
 }
 function historyModal(id) {
   const a = { id, ...acc(id) }, moves = C.accountMovements(S, a).slice().reverse();
@@ -664,6 +681,8 @@ document.addEventListener("click", async (ev) => {
     case "dupEntry": { readEntryForm(); const src = { ...modal.e }; closeModal(); return entryModal(copyOf(src), true); }
     case "editEntry": { const e = S.months[d.ym].entries[d.id]; return entryModal(e, false); }
     case "mType": readEntryForm(); modal.e.type = d.k; modal.e.section = d.k === "income" ? "fixed" : d.k === "expense" ? "variable" : undefined; return drawEntryModal();
+    case "mToTransfer": { readEntryForm(); const e = modal.e;
+      modal.e = { id: e.id, type: "transfer", date: e.date, amount: e.amount, toId: e.accountId || "", fromId: C.matchSavings(M(), [e.memo], "") || "", memo: e.memo || "적금 해지" }; return drawEntryModal(); }
     case "mSection": readEntryForm(); modal.e.section = d.k; return drawEntryModal();
     case "mUnpaidAll": readEntryForm(); modal.e.unpaid = Math.max(0, (modal.e.amount || 0) - (modal.e.discount || 0)); return drawEntryModal();
     case "mUnpaidZero": readEntryForm(); modal.e.unpaid = 0; return drawEntryModal();
@@ -679,6 +698,7 @@ document.addEventListener("click", async (ev) => {
     }
     case "openUnpaid": return unpaidModal();
     case "history": return historyModal(d.id);
+    case "closeSav": return closeSavingsModal(d.id);
     case "flexOut": { const a = acc(d.id); return entryModal({ ...newEntryDefaults("transfer"), fromId: d.id, memo: `${a.name}에서 꺼냄` }, true); }
     case "flexSpend": {
       const a = acc(d.id);
@@ -850,6 +870,17 @@ document.addEventListener("submit", async (ev) => {
     await run(store.saveEntry(e, modal.prevYm), "저장했어요");
     ui.ym = e.date.slice(0, 7);
     closeModal(); render();
+  }
+  if (f.dataset.form === "closeSav") {
+    const id = modal.id, a = acc(id), fd = Object.fromEntries(new FormData(f));
+    const principal = toNum(fd.principal), interest = toNum(fd.interest);
+    if (!fd.toId) { $("#err-close").textContent = "받는 통장을 선택하세요"; return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fd.date)) { $("#err-close").textContent = "날짜를 확인하세요"; return; }
+    const by = user.displayName || user.email, now = new Date().toISOString();
+    if (principal > 0) await run(store.saveEntry({ id: newId(), type: "transfer", date: fd.date, fromId: id, toId: fd.toId, amount: principal, memo: `${a.name} ${fd.status === "만기" ? "만기" : "해지"} 원금`, by, createdAt: now }));
+    if (interest > 0) await run(store.saveEntry({ id: newId(), type: "income", section: "extra", major: "수입", minor: "이자", date: fd.date, accountId: fd.toId, amount: interest, memo: `${a.name} ${fd.status === "만기" ? "만기" : "해지"} 이자`, by, createdAt: now }));
+    await run(store.setMaster(["accounts", id, "savings", "status"], fd.status), `${fd.status} 처리했어요`);
+    closeModal(); return;
   }
   if (f.dataset.form === "account") {
     const a = readAccountForm();

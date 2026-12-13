@@ -85,13 +85,14 @@ export function accountMovements(S, acc) {
   return out;
 }
 export function assetSummary(S) {
-  const res = { cash: 0, savings: 0, invest: 0, byOwner: {}, list: [] };
+  const res = { cash: 0, savings: 0, invest: 0, other: 0, byOwner: {}, list: [] };
   for (const a of accountsList(S.master)) {
     if (a.active === false) continue;
     const bal = accountBalance(S, a);
     res.list.push({ ...a, balance: bal });
     if (a.kind === "적금") res.savings += bal;
     else if (a.kind === "투자") res.invest += bal;
+    else if (a.kind === "기타 자산") { res.other += bal; continue; } // 보증금 등: 현금성 자산에서 제외
     else res.cash += bal;
     res.byOwner[a.owner] = (res.byOwner[a.owner] || 0) + bal;
   }
@@ -170,7 +171,7 @@ export function monthSummary(S, ym) {
     } else if (e.type === "transfer") {
       const to = accs[e.toId], from = accs[e.fromId];
       if (isSavingsKind(to) && !isSavingsKind(from)) r.transferSaving += n(e.amount);
-      if (isSavingsKind(from) && !isSavingsKind(to)) r.transferSaving -= n(e.amount); // 해지·인출
+      // 적금·투자에서 꺼내는 이체(만기·해지·인출)는 리포트에 넣지 않음 — 잔액에만 반영
     }
   }
   r.income = r.incomeFixed + r.incomeExtra;
@@ -285,7 +286,7 @@ export function cardPerformance(S, ym) {
   const idx = Object.fromEntries(rows.map((r) => [r.id, r]));
   for (const e of entriesOf(S, ym)) {
     if (e.type !== "expense" || !idx[e.methodId]) continue;
-    idx[e.methodId].spent += n(e.amount) - n(e.discount);
+    idx[e.methodId].spent += n(e.amount); // 카드 실적 = 결제금액 총액 (할인은 빼지 않음, 엑셀 12월 시트와 동일)
     idx[e.methodId].unpaid += n(e.unpaid);
     idx[e.methodId].count++;
   }
@@ -369,3 +370,5 @@ export function matchSavings(master, texts, owner) {
   }
   return "";
 }
+
+export const SAVINGS_CLOSE_MINORS = ["예/적금 해지"]; // 수입이 아니라 이체로 기록해야 하는 소분류

@@ -4,7 +4,7 @@
 // 지출: 날짜 · 구분 · 결제 계좌 · 대분류 · 소분류 · 지출 내용 · 결제금액 · 미지급 · 할인 · 실지출 · 비고
 //       (저축성지출 / 고정지출 / 변동지출 구역)
 import { serialToDate } from "./xlsx.js";
-import { matchSavings } from "./calc.js";
+import { matchSavings, SAVINGS_CLOSE_MINORS } from "./calc.js";
 
 const SECTIONS = { "고정수입": ["income", "fixed"], "부가수입": ["income", "extra"], "저축성지출": ["expense", "saving"], "고정지출": ["expense", "fixed"], "변동지출": ["expense", "variable"] };
 const ownerOf = (name) => { const m = /^\((.+?)\)/.exec(name || ""); return m ? m[1] : "공용"; };
@@ -55,7 +55,10 @@ export function parseLedger(sheets, year) {
         if (dateGuess) warn.push("날짜 없음 → 앞 행 날짜 사용");
         if (amt < 0) warn.push(`금액이 음수(${amt.toLocaleString("ko-KR")}원)`);
         const id = `x${ym.replace("-", "")}${s.name === "고정수입" ? "a" : s.name === "부가수입" ? "b" : s.name === "저축성지출" ? "c" : s.name === "고정지출" ? "d" : "e"}${r}`;
-        if (type === "income") {
+        if (type === "income" && SAVINGS_CLOSE_MINORS.includes(clean(sh.get(r, C["소분류"])))) {
+          // 엑셀에선 적금 해지금을 수입으로 적었지만, 웹에선 이체로 넣어 수입이 부풀려지지 않게 함
+          entries.push({ id, type: "transfer", section: null, date, accountName: clean(sh.get(r, C["계좌"])) || "", memo: String(clean(sh.get(r, C["내용"])) ?? "") || "적금 해지", amount: amt, row: r, warn, closing: true });
+        } else if (type === "income") {
           entries.push({ id, type, section, date, major: clean(sh.get(r, C["대분류"])) || "수입", minor: clean(sh.get(r, C["소분류"])) || "", accountName: clean(sh.get(r, C["계좌"])) || "", memo: String(clean(sh.get(r, C["내용"])) ?? ""), amount: amt, row: r, warn });
         } else {
           entries.push({ id, type, section, date, methodName: clean(sh.get(r, C["구분"])) || "", accountName: clean(sh.get(r, C["결제 계좌"])) || "", major: clean(sh.get(r, C["대분류"])) || "", minor: clean(sh.get(r, C["소분류"])) || "", memo: String(clean(sh.get(r, C["지출 내용"])) ?? ""), amount: amt, unpaid: num(sh.get(r, C["미지급"])), discount: num(sh.get(r, C["할인"])), note: String(clean(sh.get(r, C["비고"])) ?? ""), row: r, warn });
@@ -79,6 +82,7 @@ export function resolve(parsed, master) {
   for (const mo of Object.values(parsed.months)) for (const e of mo.entries) {
     if (e.accountName && !accByName[e.accountName]) missing.accounts.add(e.accountName);
     if (!e.accountName) missing.noAccount++;
+    if (e.closing) { e.fromId = matchSavings(master, [e.memo], ""); missing.closing = (missing.closing || 0) + 1; }
     if (e.type === "expense" && e.section === "saving") {
       e.toId = matchSavings(master, [e.memo, e.minor], ownerOf(e.methodName));
       missing.saving = (missing.saving || 0) + 1; if (e.toId) missing.savingLinked = (missing.savingLinked || 0) + 1;
@@ -107,7 +111,9 @@ export function buildImport(parsed, master, res, by) {
     out[ym] = {};
     for (const e of mo.entries) {
       const base = { id: e.id, type: e.type, date: e.date, memo: e.memo || "", amount: e.amount, by, createdAt: `import-${e.date}-${String(e.row).padStart(4, "0")}`, imported: true };
-      out[ym][e.id] = e.type === "income"
+      out[ym][e.id] = e.type === "transfer"
+        ? { ...base, fromId: e.fromId || "", toId: accId[e.accountName] || "" }
+        : e.type === "income"
         ? { ...base, section: e.section, major: "수입", minor: e.minor, accountId: accId[e.accountName] || "" }
         : { ...base, section: e.section, methodId: methId[e.methodName] || "", accountId: accId[e.accountName] || "", major: e.major, minor: e.minor, discount: e.discount || 0, unpaid: e.unpaid || 0, note: e.note || "", ...(e.toId ? { toId: e.toId } : {}) };
     }
