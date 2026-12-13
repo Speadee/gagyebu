@@ -9,7 +9,7 @@ let S = null;            // { master, months }
 let user = null;
 let loadError = null;
 let redrawing = false;
-const ui = { view: "dashboard", ym: C.todayStr().slice(0, 7), ledgerTab: "all" };
+const ui = { view: "dashboard", ym: C.todayStr().slice(0, 7), ledgerTab: "all", openSets: new Set(["members"]), selMethods: new Set() };
 const VIEWS = [
   ["dashboard", "대시보드"], ["ledger", "월별 내역"], ["budget", "예산"],
   ["assets", "계좌·적금"], ["cards", "카드·연말정산"], ["yearly", "연간 리포트"], ["settings", "설정"],
@@ -77,14 +77,25 @@ function renderNow() {
   if (loadError) { app.innerHTML = errorView(); return; }
   if (!S) { app.innerHTML = `<div class="boot">불러오는 중…</div>`; return; }
   if (!S.master) { app.innerHTML = shell(setupView()); return; }
-  const focus = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.keep;
+  const active = document.activeElement, focus = app.contains(active) ? focusKey(active) : null;
+  const caret = focus && active.selectionStart != null && active.type !== "number" ? [active.selectionStart, active.selectionEnd] : null;
   const fn = { dashboard, ledger, budget, assets, cards, yearlyView, settings }[ui.view === "yearly" ? "yearlyView" : ui.view] || dashboard;
   app.innerHTML = shell(fn());
-  if (focus) { const el = document.querySelector(`[data-keep="${focus}"]`); if (el) el.focus(); }
+  if (focus) { // 다시 그린 뒤에도 커서가 있던 칸으로 돌아감 (Tab으로 넘어간 칸 포함)
+    const el = [...app.querySelectorAll("input,select,textarea,button")].find((x) => focusKey(x) === focus);
+    if (el) { el.focus(); if (caret) try { el.setSelectionRange(caret[0], caret[1]); } catch (e) { /* 선택 불가 칸 */ } }
+  }
   applyOwnerColors();
   if (ui.unpaidOpen) unpaidModal();
   if (ui.colorOpen) colorModal();
 }
+function focusKey(el) {
+  if (!el || !el.dataset) return null;
+  const d = el.dataset, parts = [el.tagName, el.name || "", d.keep, d.change, d.act, d.id, d.k, d.i, d.col, d.key, d.ym].map((v) => v ?? "");
+  return parts.slice(2).some(Boolean) ? parts.join("|") : null;
+}
+const setOpen = (key) => `data-set="${key}"${ui.openSets.has(key) ? " open" : ""}`;
+document.addEventListener("toggle", (ev) => { const k = ev.target.dataset && ev.target.dataset.set; if (k) ev.target.open ? ui.openSets.add(k) : ui.openSets.delete(k); }, true);
 function shell(body) {
   const name = user.displayName || user.email;
   return `${isDemo ? `<div class="demo-bar">데모 모드예요. 입력한 내용은 이 브라우저에만 저장돼요. (js/config.js에 Firebase 설정을 넣으면 실제 모드로 바뀌어요)</div>` : ""}
@@ -363,7 +374,7 @@ function settings() {
   const m = M(), g = m.goals || {}, t = m.tax || {};
   const accOpts = [["", "(없음)"], ...C.accountsList(m).filter((a) => a.kind !== "적금").map((a) => [a.id, a.name])];
   return `<h2 class="page">설정</h2>
-  <details class="set" open><summary>가구원과 목표</summary>
+  <details class="set" ${setOpen("members")}><summary>가구원과 목표</summary>
     <div class="form">${m.members.map((x, i) => `<div class="field"><label>가구원 ${i + 1} 이름</label><input data-change="memberName" data-i="${i}" value="${esc(x.name)}"></div>`).join("")}
     <div class="field"><label>월 목표 저축액</label><input inputmode="numeric" data-change="goalNum" data-k="monthlySaving" value="${won(g.monthlySaving)}"></div>
     <div class="field"><label>월 목표 저축률 (%)</label><input inputmode="decimal" data-change="goalRate" value="${Math.round((g.savingRate || 0) * 100)}"></div>
@@ -371,17 +382,22 @@ function settings() {
     <div class="field full"><label>재무 일정 (한 줄에 하나)</label><textarea class="note" data-change="goalList" data-k="schedule">${esc((g.schedule || []).join("\n"))}</textarea></div></div>
     <p class="muted">가구원 이름을 바꾸면 '(이름)급여' 같은 수입 소분류와 결제수단의 구분도 같은 이름으로 맞춰주세요.</p>
   </details>
-  <details class="set"><summary>결제수단 (구분) · 카드 실적 목표</summary>
-    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>이름</th><th>구분</th><th>유형</th><th>결제 계좌</th><th class="num">월 실적 목표</th><th>사용</th></tr></thead><tbody>
-    ${C.methodsList(m).map((x) => `<tr><td><div class="row" style="flex-wrap:nowrap;gap:4px">${x.owner && x.owner !== "공용" ? `<span class="chip ${ownerCls(x.owner)}">(${esc(x.owner)})</span>` : ""}<input class="cell name" data-change="method" data-id="${x.id}" data-k="name" value="${esc(stripOwner(x.name))}" placeholder="예: 현대 신용"></div></td>
+  <details class="set" ${setOpen("methods")}><summary>결제수단 (구분) · 카드 실적 목표</summary>
+    <div class="tbl-wrap"><div class="row" style="margin-bottom:8px"><label class="check"><input type="checkbox" data-change="selAllMethods" ${ui.selMethods.size && ui.selMethods.size === C.methodsList(m).length ? "checked" : ""}> 전체 선택</label>
+    <button class="btn sm danger" data-act="delMethods" ${ui.selMethods.size ? "" : "disabled"}>선택 삭제${ui.selMethods.size ? ` (${ui.selMethods.size})` : ""}</button>
+    <button class="btn sm" data-act="offMethods" ${ui.selMethods.size ? "" : "disabled"}>선택한 것 사용 안 함</button>
+    <span class="muted">기록에 쓰인 결제수단은 삭제 대신 '사용 안 함'으로 두면 목록에서 숨겨지고 지난 기록은 그대로 남아요.</span></div>
+    <table class="tbl"><thead><tr><th></th><th>이름</th><th>구분</th><th>유형</th><th>결제 계좌</th><th class="num">월 실적 목표</th><th>사용</th><th></th></tr></thead><tbody>
+    ${C.methodsList(m).map((x) => `<tr style="${x.active === false ? "opacity:.5" : ""}"><td><input type="checkbox" data-change="selMethod" data-id="${x.id}" ${ui.selMethods.has(x.id) ? "checked" : ""} aria-label="선택"></td><td><div class="row" style="flex-wrap:nowrap;gap:4px">${x.owner && x.owner !== "공용" ? `<span class="chip ${ownerCls(x.owner)}">(${esc(x.owner)})</span>` : ""}<input class="cell name" data-change="method" data-id="${x.id}" data-k="name" value="${esc(stripOwner(x.name))}" placeholder="예: 현대 신용"></div></td>
     <td><select data-change="method" data-id="${x.id}" data-k="owner">${opt(owners().map((o) => [o, o]), x.owner)}</select></td>
     <td><select data-change="method" data-id="${x.id}" data-k="type">${opt(Object.entries(MTYPES), x.type)}</select></td>
     <td><select data-change="method" data-id="${x.id}" data-k="accountId">${opt(accOpts, x.accountId)}</select></td>
     <td class="num"><input class="cell" inputmode="numeric" data-change="method" data-id="${x.id}" data-k="target" value="${x.target ? won(x.target) : ""}"></td>
-    <td><input type="checkbox" data-change="method" data-id="${x.id}" data-k="active" ${x.active !== false ? "checked" : ""}></td></tr>`).join("")}
+    <td><input type="checkbox" data-change="method" data-id="${x.id}" data-k="active" ${x.active !== false ? "checked" : ""}></td>
+    <td><button class="btn sm ghost" data-act="delMethod" data-id="${x.id}" aria-label="삭제" title="삭제">✕</button></td></tr>`).join("")}
     </tbody></table></div><div class="row" style="margin-top:8px"><button class="btn sm" data-act="addMethod">+ 결제수단 추가</button><span class="muted">이름 앞의 (준희)·(창민)은 구분에 맞춰 자동으로 붙어요. 결제 계좌를 정해두면 지출 입력 때 자동으로 채워져요.</span></div>
   </details>
-  <details class="set"><summary>분류 (대분류·소분류)</summary>
+  <details class="set" ${setOpen("cats")}><summary>분류 (대분류·소분류)</summary>
     <p class="muted">소분류는 쉼표(,)로 구분해요. 기본 구분은 지출 입력 시 처음 선택되는 값이에요.</p>
     <div class="field"><label>수입 소분류</label><textarea class="note" data-change="incomeSubs">${esc(((m.categories.income || [])[0] || { subs: [] }).subs.join(", "))}</textarea></div>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>지출 대분류</th><th>기본 구분</th><th>소분류</th><th></th></tr></thead><tbody>
@@ -391,7 +407,7 @@ function settings() {
     <td><button class="btn sm ghost" data-act="delCat" data-i="${i}">✕</button></td></tr>`).join("")}
     </tbody></table></div><button class="btn sm" data-act="addCat" style="margin-top:8px">+ 대분류 추가</button>
   </details>
-  <details class="set"><summary>예산 그룹 (소비 분석 행)</summary>
+  <details class="set" ${setOpen("groups")}><summary>예산 그룹 (소비 분석 행)</summary>
     <p class="muted">기준: 대분류/소분류/결제계좌 이름/저축(저축성지출+적금·투자 이체)/없음. 값은 쉼표로 구분. '고정'에 체크한 그룹은 예산표의 고정 지출에 들어가요.</p>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>이름</th><th>기준</th><th>값</th><th>고정</th><th class="num">기본 예산(고정 아님)</th><th></th></tr></thead><tbody>
     ${(m.budgetGroups || []).map((x, i) => `<tr><td><input class="cell name" data-change="grp" data-i="${i}" data-k="name" value="${esc(x.name)}"></td>
@@ -403,20 +419,20 @@ function settings() {
     </tbody></table></div><button class="btn sm" data-act="addGrp" style="margin-top:8px">+ 그룹 추가</button>
     <div class="field" style="margin-top:12px;max-width:280px"><label>기본 변동지출 예산 (월)</label><input inputmode="numeric" data-change="defaultVar" value="${m.defaultVariableBudget ? won(m.defaultVariableBudget) : ""}"></div>
   </details>
-  <details class="set"><summary>상여 공제율 표</summary>
+  <details class="set" ${setOpen("bonus")}><summary>상여 공제율 표</summary>
     <p class="muted">상여금 구간별로 개인 몫(공용 통장으로 보내지 않는 금액)을 정해요. 마지막 행은 '그 이상일 때 고정 금액'이에요.</p>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th class="num">상여금 ~까지</th><th class="num">공제율(%)</th><th class="num">고정 금액</th></tr></thead><tbody>
     ${(m.bonusTable || []).map((b, i) => `<tr><td class="num">${b.upTo == null ? "그 이상" : `<input class="cell" data-change="bonus" data-i="${i}" data-k="upTo" value="${won(b.upTo)}">`}</td><td class="num">${b.upTo == null ? "" : `<input class="cell" data-change="bonus" data-i="${i}" data-k="rate" value="${Math.round(b.rate * 100)}">`}</td><td class="num">${b.upTo == null ? `<input class="cell" data-change="bonus" data-i="${i}" data-k="fixed" value="${won(b.fixed)}">` : ""}</td></tr>`).join("")}
     </tbody></table></div>
   </details>
-  <details class="set"><summary>연말정산 분류 기준</summary>
+  <details class="set" ${setOpen("tax")}><summary>연말정산 분류 기준</summary>
     <div class="form">
     <div class="field full"><label>대중교통(40%)으로 볼 소분류</label><input data-change="taxList" data-k="transitMinors" value="${esc((t.transitMinors || []).join(", "))}"></div>
     <div class="field full"><label>도서·공연(30%)으로 볼 소분류</label><input data-change="taxList" data-k="cultureMinors" value="${esc((t.cultureMinors || []).join(", "))}"></div>
     <div class="field full"><label>공제 제외 소분류</label><textarea class="note" data-change="taxList" data-k="excludedMinors">${esc((t.excludedMinors || []).join(", "))}</textarea></div>
     <div class="field full"><label>공제 제외 대분류</label><input data-change="taxList" data-k="excludedMajors" value="${esc((t.excludedMajors || []).join(", "))}"></div></div>
   </details>
-  <details class="set"><summary>데이터 백업·불러오기</summary>
+  <details class="set" ${setOpen("data")}><summary>데이터 백업·불러오기</summary>
     <div class="row"><button class="btn" data-act="downloadTemplate">엑셀 양식 다운로드</button><label class="btn primary">엑셀에서 과거 내역 가져오기<input type="file" accept=".xlsx,.xlsm" data-change="importLedger" hidden></label>
     <span class="muted">양식은 지금 설정된 결제수단·계좌·분류로 드롭다운이 채워져요. 엑셀 가계부의 1월~12월 시트(12월 시트 형식)를 읽어 내역으로 넣어요. 넣기 전에 미리보기로 확인해요.</span></div>
     <div class="row" style="margin-top:10px"><button class="btn" data-act="exportAll">전체 백업 파일 받기 (.json)</button>
@@ -768,6 +784,13 @@ document.addEventListener("click", async (ev) => {
     }
     case "delBudgetLine": { const lines = ensureMonthLines(); delete lines[d.id]; return run(store.setMonth(ui.ym, ["budget", "lines"], lines)); }
     case "saveTemplate": if (confirm("이 달 예산표를 앞으로의 기본 예산으로 저장할까요?")) return run(store.setMaster(["budgetTemplate"], C.budgetLines(S, ui.ym).map(({ order, ...l }) => l)), "기본 예산으로 저장했어요"); return;
+    case "delMethod": return deleteMethods([d.id]);
+    case "delMethods": return deleteMethods([...ui.selMethods]);
+    case "offMethods": {
+      const ids = [...ui.selMethods].filter((id) => M().methods[id]); if (!ids.length) return;
+      for (const id of ids) await store.setMaster(["methods", id, "active"], false);
+      ui.selMethods = new Set(); toast(`${ids.length}개를 사용 안 함으로 바꿨어요`); return render();
+    }
     case "addMethod": { const id = "m" + newId(); return run(store.setMaster(["methods", id], { name: "새 결제수단", owner: "공용", type: "credit", accountId: "", target: 0, order: 99, active: true })); }
     case "addCat": { const c = [...M().categories.expense, { name: "새 분류", subs: ["기타"], section: "variable" }]; return run(store.setMaster(["categories", "expense"], c)); }
     case "delCat": if (confirm("이 대분류를 삭제할까요? (기존 기록은 그대로 남아요)")) { const c = M().categories.expense.filter((_, i) => i !== Number(d.i)); return run(store.setMaster(["categories", "expense"], c)); } return;
@@ -779,6 +802,19 @@ document.addEventListener("click", async (ev) => {
     }
   }
 });
+async function deleteMethods(ids) {
+  ids = ids.filter((id) => M().methods[id]); if (!ids.length) return;
+  const uses = {}; for (const e of C.allEntries(S)) if (e.methodId) uses[e.methodId] = (uses[e.methodId] || 0) + 1;
+  const used = ids.filter((id) => uses[id]), free = ids.filter((id) => !uses[id]);
+  const nm = (id) => M().methods[id].name;
+  let msg = free.length ? `${free.map(nm).join(", ")}\n\n위 ${free.length}개를 삭제할까요?` : "";
+  if (used.length) msg += `${msg ? "\n\n" : ""}기록에 쓰인 ${used.length}개는 삭제하지 않아요 (지난 기록의 카드 정보가 사라지지 않게):\n${used.map((id) => `${nm(id)} (${uses[id]}건)`).join(", ")}\n→ '사용 안 함'으로 두면 목록에서 숨겨져요.`;
+  if (!free.length) { alert(msg); ui.selMethods = new Set(); return render(); }
+  if (!confirm(msg)) return;
+  for (const id of free) await store.setMaster(["methods", id], undefined);
+  ui.selMethods = new Set();
+  toast(`${free.length}개를 삭제했어요`); render();
+}
 function ensureMonthLines() {
   return Object.fromEntries(C.budgetLines(S, ui.ym).map((l, i) => [l.id, { ...l, order: l.order ?? i }]));
 }
@@ -831,6 +867,8 @@ document.addEventListener("change", async (ev) => {
     case "goalNum": return run(store.setMaster(["goals", d.k], toNum(el.value)), "저장했어요");
     case "goalRate": return run(store.setMaster(["goals", "savingRate"], toNum(el.value) / 100), "저장했어요");
     case "goalList": return run(store.setMaster(["goals", d.k], el.value.split("\n").map((s) => s.trim()).filter(Boolean)), "저장했어요");
+    case "selMethod": el.checked ? ui.selMethods.add(d.id) : ui.selMethods.delete(d.id); return render();
+    case "selAllMethods": ui.selMethods = el.checked ? new Set(C.methodsList(m).map((x) => x.id)) : new Set(); return render();
     case "method": {
       const cur = m.methods[d.id];
       if (d.k === "name" || d.k === "owner") { // 이름 앞 "(이름)"은 구분에 맞춰 자동으로 붙음
