@@ -143,3 +143,14 @@ a{color:var(--lav-d);text-decoration:none} a:hover{text-decoration:underline}
 .swatch{width:36px;height:36px;border-radius:50%;border:2px solid transparent;cursor:pointer;font-weight:700;font-size:15px}
 .swatch:hover{transform:scale(1.08)}
 .swatch.on{border-color:var(--ink)}
+.month-nav{position:relative}
+.month-label{border:0;background:transparent;font-weight:600;font-size:15px;min-width:120px;cursor:pointer;padding:4px 8px;border-radius:999px;color:var(--ink)}
+.month-label:hover{background:var(--lav)}
+.month-label .caret{font-size:11px;color:var(--sub)}
+.month-pop{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);z-index:40;background:#fff;border-radius:16px;box-shadow:0 10px 30px rgba(54,52,74,.18);padding:12px;width:280px}
+.month-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.month-grid button{position:relative;border:0;background:#F7F5FB;border-radius:10px;padding:10px 0;cursor:pointer;font-size:14px;color:var(--ink)}
+.month-grid button:hover{background:var(--lav)}
+.month-grid button.now{outline:1.5px solid var(--lav-d)}
+.month-grid button.on{background:var(--ink);color:#fff}
+.dot{position:absolute;top:5px;right:7px;width:6px;height:6px;border-radius:50%;background:#F4A3BB}
