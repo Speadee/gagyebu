@@ -422,7 +422,7 @@ function settings() {
   <details class="set" ${setOpen("bonus")}><summary>상여 공제율 표</summary>
     <p class="muted">상여금 구간별로 개인 몫(공용 통장으로 보내지 않는 금액)을 정해요. 마지막 행은 '그 이상일 때 고정 금액'이에요.</p>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th class="num">상여금 ~까지</th><th class="num">공제율(%)</th><th class="num">고정 금액</th></tr></thead><tbody>
-    ${(m.bonusTable || []).map((b, i) => `<tr><td class="num">${b.upTo == null ? "그 이상" : `<input class="cell" data-change="bonus" data-i="${i}" data-k="upTo" value="${won(b.upTo)}">`}</td><td class="num">${b.upTo == null ? "" : `<input class="cell" data-change="bonus" data-i="${i}" data-k="rate" value="${Math.round(b.rate * 100)}">`}</td><td class="num">${b.upTo == null ? `<input class="cell" data-change="bonus" data-i="${i}" data-k="fixed" value="${won(b.fixed)}">` : ""}</td></tr>`).join("")}
+    ${(m.bonusTable || []).map((b, i) => `<tr><td class="num">${b.upTo == null ? "그 이상" : `<input class="cell" inputmode="numeric" data-change="bonus" data-i="${i}" data-k="upTo" value="${won(b.upTo)}">`}</td><td class="num">${b.upTo == null ? "" : `<input class="cell" data-change="bonus" data-i="${i}" data-k="rate" value="${Math.round(b.rate * 100)}">`}</td><td class="num">${b.upTo == null ? `<input class="cell" inputmode="numeric" data-change="bonus" data-i="${i}" data-k="fixed" value="${won(b.fixed)}">` : ""}</td></tr>`).join("")}
     </tbody></table></div>
   </details>
   <details class="set" ${setOpen("tax")}><summary>연말정산 분류 기준</summary>
@@ -596,7 +596,7 @@ function drawAccountModal() {
   <div class="field"><label>가입일</label><input type="date" name="sv.start" value="${esc(sv.start)}"></div>
   <div class="field"><label>만기일 (비우면 자유 납입)</label><input type="date" name="sv.end" value="${esc(sv.end)}"></div>
   <div class="field"><label>월 납입액</label><input name="sv.monthly" inputmode="numeric" value="${won(sv.monthly)}"></div>
-  <div class="field"><label>매월 납입일</label><input name="sv.payDay" inputmode="numeric" value="${esc(sv.payDay)}"></div>
+  <div class="field"><label>매월 납입일</label><input name="sv.payDay" inputmode="numeric" data-plain="1" value="${esc(sv.payDay)}"></div>
   <div class="field"><label>연 이율 (%)</label><input name="sv.rate" inputmode="decimal" value="${Math.round((sv.rate || 0) * 10000) / 100}"></div>
   <div class="field"><label>이자 과세 (%)</label><input name="sv.tax" inputmode="decimal" value="${Math.round((sv.tax || 0) * 1000) / 10}"></div>
   <div class="field"><label>방식</label><select name="sv.method">${opt([["단리", "단리"], ["월복리", "월복리"]], sv.method)}</select></div>
@@ -952,5 +952,20 @@ document.addEventListener("submit", async (ev) => {
     await run(store.setMaster(["accounts", id], data), "저장했어요");
     closeModal();
   }
+});
+// 금액 칸: 입력하는 동안 천 단위 쉼표를 바로 찍음 (커서 위치 유지)
+document.addEventListener("input", (ev) => {
+  const el = ev.target;
+  if (!el.matches || !el.matches('input[inputmode="numeric"]:not([data-plain])')) return;
+  const v = el.value, pos = el.selectionStart ?? v.length;
+  const before = v.slice(0, pos).replace(/[^0-9]/g, "").length;
+  const neg = /^\s*-/.test(v), digits = v.replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, "");
+  const out = (neg ? "-" : "") + (digits ? digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",") : "");
+  if (out === v) return;
+  el.value = out;
+  let p = 0, seen = 0;
+  while (p < out.length && seen < before) { if (/\d/.test(out[p])) seen++; p++; }
+  if (neg && before === 0) p = 1;
+  try { el.setSelectionRange(p, p); } catch (e) { /* 일부 브라우저 */ }
 });
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && $("#modal-root .modal")) closeModal(); });
