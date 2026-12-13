@@ -116,6 +116,7 @@ function shell(body) {
   </div>
   <nav class="tabs">${VIEWS.map(([k, t]) => `<a href="#/${k}" class="${ui.view === k ? "on" : ""}">${t}</a>`).join("")}</nav></header>
   <div class="wrap">${body}</div>
+  ${S && S.master && undo.stack.length ? `<button class="undo-fab" data-act="undo" title="'${esc(undo.stack[undo.stack.length - 1].label)}' 되돌리기">↶ 되돌리기 <span class="muted">· ${esc(undo.stack[undo.stack.length - 1].label)}</span></button>` : ""}
   ${S && S.master ? `<button class="fab" data-act="newEntry">+ 기록하기</button>` : ""}`;
 }
 function loginView() {
@@ -759,6 +760,49 @@ let pressedOnBg = false, pressAt = null;
 document.addEventListener("pointerdown", (ev) => { pressedOnBg = !!(ev.target.classList && ev.target.classList.contains("modal-bg")); pressAt = [ev.clientX, ev.clientY]; }, true);
 const dragged = (ev) => pressAt && Math.hypot(ev.clientX - pressAt[0], ev.clientY - pressAt[1]) > 6;
 const ROW_ACTS = new Set(["editEntry", "editAccount", "history"]);
+// ───────────────────────── 되돌리기 ─────────────────────────
+// 저장하기 직전의 값을 기억해 두었다가 거꾸로 다시 저장. 한 번의 클릭·입력·저장에서 생긴 변경은 한 단계로 묶음.
+const undo = { stack: [], pending: null, busy: false };
+const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+const getPath = (obj, path) => path.reduce((o, k) => (o == null ? undefined : o[k]), obj);
+const findEntry = (id) => { for (const [ym, m] of Object.entries(S.months || {})) if (m.entries && m.entries[id]) return { ym, e: m.entries[id] }; return null; };
+const raw = { ...store };
+function record(inv) {
+  if (undo.busy || !undo.pending) return;
+  if (!undo.pending.ops) { undo.pending.ops = []; undo.stack.push(undo.pending); if (undo.stack.length > 30) undo.stack.shift(); }
+  undo.pending.ops.push(inv);
+}
+store.saveEntry = (entry, prevYm) => { const old = findEntry(entry.id), ym = entry.date.slice(0, 7);
+  record(old ? () => raw.saveEntry(clone(old.e), ym) : () => raw.deleteEntry(ym, entry.id)); return raw.saveEntry(entry, prevYm); };
+store.deleteEntry = (ym, id) => { const old = getPath(S.months, [ym, "entries", id]);
+  if (old) { const o = clone(old); record(() => raw.saveEntry(o, null)); } return raw.deleteEntry(ym, id); };
+store.setMonth = (ym, path, value) => { const old = clone(getPath(S.months, [ym, ...path])); record(() => raw.setMonth(ym, path, old)); return raw.setMonth(ym, path, value); };
+store.setMaster = (path, value) => { const old = clone(getPath(S.master, path)); record(() => raw.setMaster(path, old)); return raw.setMaster(path, value); };
+store.replaceMaster = (obj) => { if (S.master) { const old = clone(S.master); record(() => raw.replaceMaster(old)); } return raw.replaceMaster(obj); };
+store.importMonth = (ym, entries) => { const olds = Object.keys(entries).map((id) => [id, clone(getPath(S.months, [ym, "entries", id]))]);
+  record(async () => { for (const [id, o] of olds) await (o ? raw.saveEntry(o, null) : raw.deleteEntry(ym, id)); }); return raw.importMonth(ym, entries); };
+const ACT_LABELS = { delEntry: "기록 삭제", clearUnpaid: "결제완료", clearMethod: "결제완료", delAccount: "계좌 삭제", copyPrevBudget: "지난달 예산 복사", addBudgetLine: "예산 항목 추가",
+  delBudgetLine: "예산 항목 삭제", saveTemplate: "기본 예산 저장", addMethod: "결제수단 추가", delMethod: "결제수단 삭제", delMethods: "결제수단 삭제", offMethods: "결제수단 사용 안 함",
+  addCat: "분류 추가", delCat: "분류 삭제", addGrp: "예산 그룹 추가", delGrp: "예산 그룹 삭제", pickColor: "색상 변경", resetColors: "색상 초기화", doImport: "엑셀 가져오기",
+  saveLink: "예산 연결", clearLink: "예산 연결 해제", suggestLinks: "연결 추천 채우기" };
+const FORM_LABELS = { entry: "기록 저장", account: "계좌 저장", closeSav: "만기·해지 처리" };
+function beginAction(ev) {
+  if (undo.busy) return;
+  const f = ev.type === "submit" ? ev.target : null, a = !f && ev.target.closest && ev.target.closest("[data-act]");
+  const c = !f && ev.type === "change" && ev.target.dataset && ev.target.dataset.change;
+  if (a && a.dataset.act === "undo") return;
+  const label = f ? FORM_LABELS[f.dataset.form] : a ? ACT_LABELS[a.dataset.act] : c ? (c === "note" ? "메모 수정" : c.startsWith("budget") || c === "actualCell" || c === "varBudget" || c === "groupBudget" ? "예산 수정" : c === "importSeed" ? "초기 데이터 불러오기" : "설정 변경") : null;
+  if (label || f || c || a) undo.pending = { label: label || "변경", ops: null };
+}
+["click", "change", "submit"].forEach((t) => document.addEventListener(t, beginAction, true));
+async function doUndo() {
+  const step = undo.stack.pop(); if (!step) return;
+  undo.busy = true;
+  try { for (const inv of step.ops.slice().reverse()) await inv(); toast(`'${step.label}'을(를) 되돌렸어요`); }
+  catch (e) { console.error(e); toast("되돌리기 실패: " + (e.code || e.message)); }
+  finally { undo.busy = false; render(); }
+}
+
 document.addEventListener("click", async (ev) => {
   if (ui.monthPicker && !ev.target.closest(".month-nav")) { ui.monthPicker = false; render(); }
   const el = ev.target.closest("[data-act]"); if (!el) return;
@@ -807,6 +851,7 @@ document.addEventListener("click", async (ev) => {
       return entryModal({ ...newEntryDefaults("expense", "variable"), methodId: mm ? mm.id : "", accountId: d.id }, true);
     }
     case "openColors": return colorModal();
+    case "undo": return doUndo();
     case "downloadTemplate": {
       el.disabled = true; const label = el.textContent; el.textContent = "만드는 중…";
       try {
@@ -831,7 +876,7 @@ document.addEventListener("click", async (ev) => {
       return;
     }
     case "pickColor": return run(store.setMaster(["ownerColors", d.owner], d.k));
-    case "resetColors": return run(store.setMaster(["ownerColors"], {}), "기본 색으로 되돌렸어요");
+    case "resetColors": if (!confirm("지정한 색을 모두 지우고 기본 색으로 되돌릴까요?")) return; return run(store.setMaster(["ownerColors"], {}), "기본 색으로 되돌렸어요");
     case "payDeposit": {
       const a = acc(d.id), sv = a.savings || {};
       const day = String(Math.min(Number(sv.payDay) || 1, 28)).padStart(2, "0");
@@ -852,7 +897,7 @@ document.addEventListener("click", async (ev) => {
     case "editLink": return linkModal(d.id);
     case "linkAdd": modal.value = [...C.linkTokens(modal.value), d.v].join(", "); return linkModal(modal.id);
     case "saveLink": { const v = C.linkTokens(modal.value).join(", "); const id = modal.id; closeModal(); return run(saveLineField(id, "link", v), v ? "연결했어요" : "연결을 해제했어요"); }
-    case "clearLink": { const id = modal.id; closeModal(); return run(saveLineField(id, "link", ""), "연결을 해제했어요"); }
+    case "clearLink": { if (!confirm("이 항목의 연결을 해제할까요? 실제 금액은 직접 입력으로 바뀌어요.")) return; const id = modal.id; closeModal(); return run(saveLineField(id, "link", ""), "연결을 해제했어요"); }
     case "lineEntries": {
       const A = C.budgetActuals(S, ui.ym);
       if (d.g) { const g = (M().budgetGroups || []).find((x) => x.id === d.g); return entriesListModal(`${g ? g.name : ""} · 연결 안 된 지출`, A.unlinked[d.g].entries); }
@@ -874,7 +919,7 @@ document.addEventListener("click", async (ev) => {
       const id = "b" + newId(); lines[id] = { id, group: g.id, name: "새 항목", common: 0, junhee: 0, changmin: 0, order: Object.keys(lines).length };
       return run(store.setMonth(ui.ym, ["budget", "lines"], lines));
     }
-    case "delBudgetLine": { const lines = ensureMonthLines(); delete lines[d.id]; return run(store.setMonth(ui.ym, ["budget", "lines"], lines)); }
+    case "delBudgetLine": { const lines = ensureMonthLines(); const l = lines[d.id]; if (!l || !confirm(`예산 항목 '${l.name}'을(를) 이 달 예산표에서 삭제할까요?`)) return; delete lines[d.id]; return run(store.setMonth(ui.ym, ["budget", "lines"], lines), "삭제했어요"); }
     case "saveTemplate": if (confirm("이 달 예산표를 앞으로의 기본 예산으로 저장할까요?")) return run(store.setMaster(["budgetTemplate"], C.budgetLines(S, ui.ym).map(({ order, actual, ...l }) => l)), "기본 예산으로 저장했어요"); return;
     case "delMethod": return deleteMethods([d.id]);
     case "delMethods": return deleteMethods([...ui.selMethods]);
