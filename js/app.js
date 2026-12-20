@@ -22,7 +22,7 @@ const OWNER_PALETTE = {
   lav: ["라벤더", "#E6DDF7", "#6B53A8"], peach: ["살구", "#FFE9D6", "#B0652A"], lemon: ["레몬", "#FFF3C4", "#8A6D0B"],
   coral: ["코랄", "#FFDCD6", "#B5483A"], sage: ["세이지", "#E4EDDC", "#4E6B3A"], lilac: ["라일락", "#F1DDF5", "#8A4C9B"], gray: ["그레이", "#ECEAF1", "#5E5C70"],
 };
-const NAV_ICONS = { dashboard: "🏠", ledger: "📒", budget: "🎯", assets: "🏦", cards: "💳", yearly: "📊", settings: "⚙️" };
+const NAV_ICONS = {dashboard: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5 12 3.5l8.5 7V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/></svg>`, ledger: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="3" width="15" height="18" rx="2.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg>`, budget: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3.6A8.5 8.5 0 1 0 20.4 13H11z"/><path d="M14 3.3a8.5 8.5 0 0 1 6.7 6.7H14z"/></svg>`, assets: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 4l9 5.5M5.5 10.5v7M10 10.5v7M14 10.5v7M18.5 10.5v7M3 20.5h18"/></svg>`, cards: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/></svg>`, yearly: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20v-8M10 20V5M15 20v-6M20 20V9"/></svg>`, settings: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>`};
 const NAV_SHORT = { dashboard: "홈", ledger: "내역", budget: "예산", assets: "계좌", cards: "카드", yearly: "연간", settings: "설정" };
 const DEFAULT_OWNER_COLORS = ["mint", "pink", "sky"]; // 공용, 가구원1, 가구원2
 const PASTEL = ["#C9B6EF", "#F7B9CC", "#A9D3F5", "#A8E0BF", "#FFCFA3", "#FBE38E", "#D9C7F2", "#F9CFDA", "#BEE1F7", "#C5EBD3", "#FFDDBE", "#E8E2F1", "#F4D6B9", "#CFE3C1", "#E7C9E9"];
@@ -503,7 +503,58 @@ function taxCard(year, m) {
 }
 
 // ───────────────────────── 연간 리포트 ─────────────────────────
+// 연도별 리포트: 몇 년치를 볼지는 이 기기에만 저장 (다른 사람 화면엔 영향 없음)
+const YEARS_KEY = "gagyebu-report-years";
+function reportYears() { try { const v = Number(localStorage.getItem(YEARS_KEY)); return [3, 5, 7, 10].includes(v) ? v : 5; } catch (e) { return 5; } }
+function yearTotals(year) {
+  const y = C.yearly(S, String(year)), t = { year, income: 0, consume: 0, saving: 0, months: 0 };
+  y.sums.forEach((m, i) => { const has = C.entriesOf(S, y.months[i]).length > 0; if (has) t.months++;
+    t.income += m.income || 0; t.consume += m.consume || 0; t.saving += m.savingTotal || 0; });
+  t.left = t.income - t.consume - t.saving;   // 저축하고도 남은 돈
+  t.growth = t.income - t.consume;            // 우리 돈이 늘어난 양 = 저축 + 남은 돈
+  t.rate = t.income ? t.saving / t.income : 0;
+  return t;
+}
+function multiYearView() {
+  const end = Number(ui.ym.slice(0, 4)), n = reportYears();
+  const rows = Array.from({ length: n }, (_, i) => yearTotals(end - n + 1 + i));
+  let cum = 0; rows.forEach((r, i) => { cum += r.growth; r.cum = cum; r.prev = i ? rows[i - 1] : null; });
+  const withData = rows.filter((r) => r.months);
+  const max = Math.max(1, ...rows.map((r) => Math.max(r.income, r.consume + r.saving)));
+  const minCum = Math.min(0, ...rows.map((r) => r.cum)), maxCum = Math.max(1, ...rows.map((r) => r.cum));
+  const W = 680, H = 200, slot = (W - 40) / n, bw = Math.min(34, slot / 3);
+  const cy = (v) => 10 + (H - 10) * (1 - (v - minCum) / (maxCum - minCum || 1));
+  const pts = rows.map((r, i) => [40 + slot * i + slot / 2, cy(r.cum)]);
+  const chart = `<svg viewBox="0 0 ${W} ${H + 30}" width="100%" role="img" aria-label="연도별 수입·소비·저축과 누적 증가">
+    ${rows.map((r, i) => { const x = 40 + slot * i + slot / 2 - bw - 2; const hi = (Math.max(0, r.income) / max) * H, hc = (Math.max(0, r.consume) / max) * H, hs = (Math.max(0, r.saving) / max) * H;
+      return `<rect x="${x}" y="${H - hi}" width="${bw}" height="${hi}" rx="4" fill="#A8E0BF"><title>${r.year}년 수입 ${won(r.income)}</title></rect>
+      <rect x="${x + bw + 4}" y="${H - hc - hs}" width="${bw}" height="${hs}" rx="4" fill="#C9B6EF"><title>저축 ${won(r.saving)}</title></rect>
+      <rect x="${x + bw + 4}" y="${H - hc}" width="${bw}" height="${hc}" rx="4" fill="#F7B9CC"><title>소비 ${won(r.consume)}</title></rect>
+      <text x="${x + bw + 2}" y="${H + 20}" font-size="14" text-anchor="middle" fill="#7C7A90">${r.year}</text>`; }).join("")}
+    <polyline points="${pts.map((p) => p.join(",")).join(" ")}" fill="none" stroke="#7A62B8" stroke-width="2.5" stroke-linejoin="round"/>
+    ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#fff" stroke="#7A62B8" stroke-width="2"><title>${rows[i].year}년까지 누적 증가 ${won(rows[i].cum)}</title></circle>`).join("")}
+  </svg><div class="row muted" style="flex-wrap:wrap;gap:12px">${[["#A8E0BF", "수입"], ["#F7B9CC", "소비"], ["#C9B6EF", "저축"], ["#7A62B8", "누적 증가 (선)"]].map(([c, t]) => `<span><i style="display:inline-block;width:10px;height:10px;background:${c};border-radius:3px"></i> ${t}</span>`).join("")}</div>`;
+  const yoy = (r, k) => (r.prev && r.prev.months && r.months ? `<div class="yoy ${r[k] - r.prev[k] >= 0 ? "pos" : "neg"}">${wonS(r[k] - r.prev[k])}</div>` : "");
+  const tot = withData.reduce((t, r) => ({ income: t.income + r.income, consume: t.consume + r.consume, saving: t.saving + r.saving, growth: t.growth + r.growth }), { income: 0, consume: 0, saving: 0, growth: 0 });
+  const avg = withData.length ? tot.growth / withData.length : 0;
+  return `<div class="grid g4">${kpi(`${n}년 동안 늘어난 돈`, tot.growth, `수입 − 소비 (저축 포함)`, "t-lav")}${kpi("한 해 평균 증가", Math.round(avg), `기록 있는 ${withData.length}년 기준`, "t-mint")}
+    ${kpi(`${n}년 총수입`, tot.income, "", "t-sky")}${kpi(`${n}년 총소비`, tot.consume, `저축 ${won(tot.saving)}원 별도`, "t-pink")}</div>
+  <div class="card" style="margin-top:14px"><h3>연도별 흐름</h3>${chart}</div>
+  <div class="card" style="margin-top:14px"><h3>연도별 결산 <span class="muted">전년 대비는 작은 글씨</span></h3><div class="tbl-wrap"><table class="tbl yrs"><thead><tr><th>연도</th><th class="num">총수입</th><th class="num">총소비</th><th class="num">저축</th><th class="num">남은 돈</th><th class="num">늘어난 돈</th><th class="num">누적</th><th class="num">저축률</th></tr></thead><tbody>
+  ${rows.map((r) => r.months ? `<tr><td><b>${r.year}년</b>${r.months < 12 ? ` <span class="muted">(${r.months}개월 기록)</span>` : ""}</td>
+    <td class="num">${won(r.income)}${yoy(r, "income")}</td><td class="num">${won(r.consume)}${yoy(r, "consume")}</td><td class="num">${won(r.saving)}${yoy(r, "saving")}</td>
+    <td class="num ${r.left < 0 ? "neg" : ""}">${won(r.left)}</td><td class="num"><b class="${r.growth < 0 ? "neg" : "pos"}">${won(r.growth)}</b>${yoy(r, "growth")}</td><td class="num">${won(r.cum)}</td><td class="num">${r.income ? pct(r.rate) : ""}</td></tr>`
+    : `<tr class="expired"><td><b>${r.year}년</b></td><td class="span" colspan="7"><span class="muted">기록 없음</span></td></tr>`).join("")}
+  </tbody></table></div>
+  <p class="muted">늘어난 돈 = 그해 총수입 − 총소비예요. 저축(적금 납입 등)은 우리 돈이 다른 통장으로 옮겨간 것이라 늘어난 돈에 포함돼요. 누적은 화면에 보이는 첫해부터 더한 값이에요.</p></div>`;
+}
 function yearlyView() {
+  const tabs = `<div class="row" style="flex-wrap:wrap;gap:8px;margin:18px 0 6px"><div class="seg">${[["month", `${ui.ym.slice(0, 4)}년 월별`], ["years", "연도별"]].map(([k, t]) => `<button class="${(ui.yearTab || "month") === k ? "on" : ""}" data-act="yearTab" data-k="${k}">${t}</button>`).join("")}</div>
+    ${ui.yearTab === "years" ? `<span class="spacer"></span><label class="sav-sort"><span class="muted">기간</span><select data-yearsel="1" title="이 기기에만 저장돼요">${opt([3, 5, 7, 10].map((v) => [v, `최근 ${v}년`]), reportYears())}</select></label>` : ""}</div>`;
+  if (ui.yearTab === "years") return `<h2 class="page">${Number(ui.ym.slice(0, 4)) - reportYears() + 1}~${ui.ym.slice(0, 4)}년 연도별 리포트</h2>${tabs}${multiYearView()}`;
+  return yearlyMonthView(tabs);
+}
+function yearlyMonthView(tabs) {
   const year = ui.ym.slice(0, 4), y = C.yearly(S, year);
   const max = Math.max(1, ...y.sums.map((s) => Math.max(s.income, s.consume + s.savingTotal)));
   const W = 680, H = 200, bw = 20;
@@ -516,7 +567,7 @@ function yearlyView() {
   </svg><div class="row muted"><span><i style="display:inline-block;width:10px;height:10px;background:#A8E0BF;border-radius:3px"></i> 수입</span><span><i style="display:inline-block;width:10px;height:10px;background:#F7B9CC;border-radius:3px"></i> 소비</span><span><i style="display:inline-block;width:10px;height:10px;background:#C9B6EF;border-radius:3px"></i> 저축</span></div>`;
   const row = (label, vals, cls = "") => `<tr class="${cls}"><td>${esc(label)}</td>${vals.map((v) => `<td class="num">${v ? won(v) : ""}</td>`).join("")}<td class="num"><b>${won(vals.reduce((a, b) => a + b, 0))}</b></td></tr>`;
   const head = `<thead><tr><th></th>${y.months.map((m) => `<th class="num">${Number(m.slice(5))}월</th>`).join("")}<th class="num">합계</th></tr></thead>`;
-  return `<h2 class="page">${year}년 연간 리포트</h2>
+  return `<h2 class="page">${year}년 연간 리포트</h2>${tabs}
   <div class="card">${chart}</div>
   <div class="card" style="margin-top:14px"><h3>월별 결산</h3><div class="tbl-wrap"><table class="tbl">${head}<tbody>
   ${row("수입", y.sums.map((s) => s.income), "grp")}${row("소비", y.sums.map((s) => s.consume))}${row("저축", y.sums.map((s) => s.savingTotal))}${row("남은 돈", y.sums.map((s) => s.left), "grp")}
@@ -961,6 +1012,7 @@ document.addEventListener("click", async (ev) => {
     }
     case "sortBy": { const cur = ui.sorts[d.t]; ui.sorts[d.t] = cur && cur.key === d.k ? (cur.dir === "asc" ? { key: d.k, dir: "desc" } : null) : { key: d.k, dir: "asc" }; return render(); }
     case "sortReset": ui.sorts[d.t] = null; return render();
+    case "yearTab": ui.yearTab = d.k; return render();
     case "openUnpaid": return unpaidModal();
     case "history": return historyModal(d.id);
     case "closeSav": return closeSavingsModal(d.id);
@@ -1113,6 +1165,7 @@ document.addEventListener("change", async (ev) => {
     if (el.dataset.mchange === "amount") { const m = meth(modal.e.methodId); if (m && m.type === "credit" && modal.isNew) modal.e.unpaid = Math.max(0, (modal.e.amount || 0) - (modal.e.discount || 0)); }
     redrawing = true; try { drawEntryModal(); } finally { redrawing = false; } return;
   }
+  if (el.dataset.yearsel) { try { localStorage.setItem(YEARS_KEY, el.value); } catch (e) { /* 저장 불가 */ } return render(); }
   if (el.dataset.sortsel) { const [key, dir] = el.value.split(":"); ui.sorts[el.dataset.sortsel] = key ? { key, dir: dir || "asc" } : null; return render(); }
   const k = el.dataset.change; if (!k) return;
   const d = el.dataset, m = M();
