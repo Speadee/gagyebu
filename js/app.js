@@ -83,6 +83,13 @@ const ownerOfEntry = (e) => { const k = C.entryOwnerKey(M(), e); return ownerKey
 // 사람별 보기 버튼 (모두·공용·가구원) — 화면에서만, 저장 안 됨
 const ownerFilter = (act, cur) => `<div class="seg owner-f"><button class="${!cur ? "on" : ""}" data-act="${act}" data-k="">모두</button>${ownerKeys().map((o) => `<button class="${cur === o.key ? `on chip ${o.cls}` : ""}" data-act="${act}" data-k="${o.key}">${esc(o.name)}</button>`).join("")}</div>`;
 const ownerKeyOfName = (name) => (ownerKeys().find((o) => o.name === name) || ownerKeys()[0]).key;
+// 은행 목록 (설정에서 관리). 아직 저장 전이면 기본 은행 + 지금 계좌에 쓰인 은행
+const DEFAULT_BANKS = ["국민", "신한", "우리", "하나", "농협", "기업", "카카오", "토스", "케이", "SC제일", "씨티", "새마을금고", "신협", "우체국", "수협", "부산", "대구", "경남", "광주", "전북", "제주", "미래에셋", "삼성증권", "한국투자", "키움"];
+function bankList() {
+  if (Array.isArray(M().banks)) return M().banks.slice();
+  const used = Object.values(M().accounts || {}).map((a) => a.bank).filter(Boolean);
+  return [...new Set([...DEFAULT_BANKS, ...used])].sort(ko);
+}
 const payBtn = (e, ym) => `<button class="btn sm pay ${ownerOfEntry(e).cls}" data-act="clearUnpaid" data-ym="${ym}" data-id="${e.id}" title="${esc(ownerOfEntry(e).name)} · 결제 완료 → 계좌에서 빠짐">결제완료</button>`;
 // 계좌 이름 앞의 "(이름)" 접두어 — 구분을 고르면 자동으로 붙음
 const stripOwner = (name) => { const m = /^\((.+?)\)\s*/.exec(name || ""); return m && owners().includes(m[1]) ? name.slice(m[0].length) : (name || ""); };
@@ -496,15 +503,16 @@ function savingCard(a) {
 
 // ───────────────────────── 카드·연말정산 ─────────────────────────
 function cards() {
-  const ym = ui.ym, year = ym.slice(0, 4), rows = C.cardPerformance(S, ym);
-  const mem = M().members;
-  return `<h2 class="page">${ymLabel(ym)} 카드별 실적</h2>
+  const ym = ui.ym, year = ym.slice(0, 4), co = ui.cardOwner || "";
+  const rows = C.cardPerformance(S, ym).filter((c) => !co || ownerKeyOfName(c.owner) === co);
+  const mem = M().members.filter((m) => !co || m.id === co);
+  return `<h2 class="page">${ymLabel(ym)} 카드별 실적 <span class="spacer"></span>${ownerFilter("cardOwner", co)}</h2>
   <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>결제수단</th><th>구분</th><th>유형</th><th>결제 계좌</th><th class="num">실적 (결제금액)</th><th class="num">미지급</th><th class="num">실적 목표</th><th style="width:16%">달성률</th><th class="num">목표 대비</th><th></th></tr></thead><tbody>
   ${rows.map((c) => `<tr><td><b>${esc(c.name)}</b></td><td>${ownerChip(c.owner)}</td><td>${MTYPES[c.type] || c.type}</td><td>${esc(accName(c.accountId))}</td><td class="num">${won(c.spent)}</td><td class="num c-peach">${c.unpaid ? won(c.unpaid) : ""}</td><td class="num">${c.target ? won(c.target) : "—"}</td><td>${c.target ? bar(c.spent / c.target, c.spent >= c.target ? "ok" : "") : ""}</td><td class="num ${c.target && c.gap < 0 ? "neg" : "pos"}">${c.target ? wonS(c.gap) : ""}</td>
   <td>${c.unpaid ? `<button class="btn sm" data-act="clearMethod" data-id="${c.id}">미지급 모두 결제완료</button>` : ""}</td></tr>`).join("")}
   </tbody></table></div><p class="muted">'결제완료'를 누르면 미지급이 0이 되고, 그만큼 결제 계좌 잔액에서 빠져요. 실적 목표·결제 계좌는 설정 > 결제수단에서 바꿀 수 있어요.</p></div>
   <h2 class="page">${year}년 연말정산 (사람별)</h2>
-  <div class="grid g2">${mem.map((m) => taxCard(year, m)).join("")}</div>
+  <div class="grid g2">${mem.map((m) => taxCard(year, m)).join("") || `<div class="empty card">연말정산은 사람별로 계산해요. 공용은 해당 없어요.</div>`}</div>
   <p class="muted">2026년 귀속 기준으로 만든 참고용 계산이에요. 공제율: 신용 15%, 체크·현금영수증 30%, 도서·공연 등 30%(총급여 7천만 원 이하), 대중교통 40%. 기본 한도는 300만 원(총급여 7천만 원 초과 시 250만 원)이고, 추가 한도가 따로 있어요. 문턱인 총급여의 25%는 신용카드 사용분부터 채워요. 자녀 수에 따른 한도 증가와 전통시장 공제는 반영하지 않았어요. 정확한 금액은 홈택스 연말정산 미리보기로 확인해 주세요.</p>`;
 }
 function taxCard(year, m) {
@@ -627,6 +635,11 @@ function settings() {
     <td><button class="btn sm ghost" data-act="delMethod" data-id="${x.id}" aria-label="삭제" title="삭제">✕</button></td></tr>`).join("")}
     </tbody></table></div><div class="row" style="margin-top:8px"><button class="btn sm" data-act="addMethod">+ 결제수단 추가</button><span class="muted">이름 앞의 (준희)·(창민)은 구분에 맞춰 자동으로 붙어요. 결제 계좌를 정해두면 지출 입력 때 자동으로 채워져요.</span></div>
   </details>
+  <details class="set" ${setOpen("banks")}><summary>은행 목록</summary>
+    <p class="muted">계좌를 추가·수정할 때 고르는 은행이에요. 지운 은행을 쓰던 계좌는 이름이 그대로 남아요.</p>
+    <div class="row" style="flex-wrap:wrap;gap:6px">${bankList().map((b, i) => `<span class="chip gray bank-chip">${esc(b)}<button class="x" data-act="delBank" data-i="${i}" aria-label="${esc(b)} 삭제">✕</button></span>`).join("")}</div>
+    <div class="row" style="margin-top:10px;gap:6px"><input class="bank-new" data-keep="bank-new" placeholder="새 은행 이름" style="max-width:200px;padding:7px 10px;border:1px solid var(--line);border-radius:10px"><button class="btn sm" data-act="addBank">+ 추가</button></div>
+  </details>
   <details class="set" ${setOpen("cats")}><summary>분류 (대분류·소분류)</summary>
     <p class="muted">소분류는 쉼표(,)로 구분해요. 기본 구분은 지출 입력 시 처음 선택되는 값이에요.</p>
     <div class="field"><label>수입 소분류</label><textarea class="note" data-change="incomeSubs">${esc(((m.categories.income || [])[0] || { subs: [] }).subs.join(", "))}</textarea></div>
@@ -679,6 +692,14 @@ function openModal(html, wide) {
   const f = $("#modal-root input:not([type=hidden]):not([type=checkbox]), #modal-root select");
   if (f && window.innerWidth > 700) f.focus();
 }
+// 팝업이 열려 있는 동안 뒤 화면이 스크롤되지 않게 (아이폰 포함)
+let lockY = null;
+function syncScrollLock() {
+  const open = !!$("#modal-root").firstElementChild;
+  if (open && lockY === null) { lockY = window.scrollY; document.body.style.top = `-${lockY}px`; document.body.classList.add("modal-open"); }
+  else if (!open && lockY !== null) { document.body.classList.remove("modal-open"); document.body.style.top = ""; window.scrollTo(0, lockY); lockY = null; }
+}
+new MutationObserver(syncScrollLock).observe(document.getElementById("modal-root"), { childList: true });
 function closeModal() { $("#modal-root").innerHTML = ""; modal = null; ui.unpaidOpen = false; ui.colorOpen = false; }
 
 function entryModal(entry, isNew) {
@@ -815,9 +836,9 @@ function drawAccountModal() {
   const sv = a.savings || {};
   openModal(`<form data-form="account"><h3>${id ? "계좌 수정" : "계좌 추가"}</h3><div class="form">
   <div class="field"><label>구분</label><select name="owner" data-achange="owner">${opt(owners().map((o) => [o, o]), a.owner)}</select></div>
-  <div class="field"><label>계좌명 <span class="muted">(구분이 이름 앞에 자동으로 붙어요)</span></label><div class="row" style="flex-wrap:nowrap;gap:6px">${a.owner && a.owner !== "공용" ? `<span class="chip ${ownerCls(a.owner)}">(${esc(a.owner)})</span>` : ""}<input name="name" value="${esc(stripOwner(a.name))}" placeholder="예: 빙고 적금" style="flex:1"></div><div class="err" id="err-name"></div></div>
+  <div class="field"><label>계좌명</label><div class="row" style="flex-wrap:nowrap;gap:6px">${a.owner && a.owner !== "공용" ? `<span class="chip ${ownerCls(a.owner)}">(${esc(a.owner)})</span>` : ""}<input name="name" value="${esc(stripOwner(a.name))}" placeholder="예: 빙고 적금" style="flex:1"></div><div class="err" id="err-name"></div></div>
   <div class="field"><label>종류</label><select name="kind" data-achange="kind">${opt(KINDS.map((k) => [k, k]), a.kind)}</select></div>
-  <div class="field"><label>은행</label><input name="bank" value="${esc(a.bank)}"></div>
+  <div class="field"><label>은행</label><select name="bank" data-bank="1">${opt([["", "선택"], ...[...new Set([...bankList(), ...(a.bank ? [a.bank] : [])])].map((b) => [b, b]), ["__new", "+ 새 은행 추가…"]], a.bank || "")}</select></div>
   <div class="field"><label>계좌번호 (선택)</label><input name="number" value="${esc(a.number)}"></div>
   <div class="field"><label>용도</label><input name="purpose" value="${esc(a.purpose)}"></div>
   <div class="field full"><label>비고</label><input name="note" value="${esc(a.note)}"></div>
@@ -831,7 +852,7 @@ function drawAccountModal() {
   <div class="field"><label>연 이율 (%)</label><input name="sv.rate" inputmode="decimal" value="${Math.round((sv.rate || 0) * 10000) / 100}"></div>
   <div class="field"><label>이자 과세 (%)</label><input name="sv.tax" inputmode="decimal" value="${Math.round((sv.tax || 0) * 1000) / 10}"></div>
   <div class="field"><label>방식</label><select name="sv.method">${opt([["단리", "단리"], ["월복리", "월복리"]], sv.method)}</select></div>
-  <label class="check full"><input type="checkbox" name="sv.flex" ${(sv.flex != null ? sv.flex : sv.openEnded) ? "checked" : ""}> 중간에 꺼내 쓰는 <b>잔액 관리형</b> (경조금·여행적금처럼 넣고 빼며 잔액을 관리)</label>
+  <label class="check full"><input type="checkbox" name="sv.flex" ${(sv.flex != null ? sv.flex : sv.openEnded) ? "checked" : ""}> <b>잔액 관리형</b> (넣고 꺼내 쓰는 통장)</label>
   <div class="field"><label>상태</label><select name="sv.status">${opt([["진행", "진행"], ["만기확인", "만기 확인 필요"], ["만기", "만기 (수령 완료)"], ["해지", "해지"]], sv.status || "진행")}</select></div>` : ""}
   <label class="check full"><input type="checkbox" name="active" ${a.active !== false ? "checked" : ""}> 사용 중인 계좌</label>
   </div><div class="actions"><button class="btn primary" type="submit">저장</button><button class="btn ghost" type="button" data-act="close">취소</button><span class="spacer"></span>${id ? `<button class="btn danger" type="button" data-act="delAccount">삭제</button>` : ""}</div></form>`);
@@ -930,7 +951,7 @@ function unpaidModal() {
   const people = ownerKeys().map((o) => ({ ...o, es: list.filter((e) => ownerOfEntry(e).key === o.key) })).filter((o) => o.es.length);
   const methodBlock = (es) => { const by = {}; for (const e of es) (by[e.methodId] = by[e.methodId] || []).push(e);
     return Object.entries(by).map(([mid, ms]) => `<div class="unpaid-m"><div class="row"><b>${esc(meth(mid) ? meth(mid).name : "미지정")}</b><span class="spacer"></span><span>${won(sum(ms))}원</span>${ms.length > 1 ? `<button class="btn sm ghost" data-act="clearMethod" data-id="${mid}" data-all="1">이 카드 모두</button>` : ""}</div>
-    <table class="tbl"><tbody>${ms.map((e) => `<tr><td>${esc(e.date)}</td><td>${esc(e.memo || e.minor)}</td><td class="muted">${esc(accName(e.accountId))}</td><td class="num">${won(e.unpaid)}</td><td>${payBtn(e, e.date.slice(0, 7))}</td></tr>`).join("")}</tbody></table></div>`).join(""); };
+    <table class="tbl unp"><tbody>${ms.map((e) => `<tr><td class="ud">${md(e.date)}</td><td class="um" title="${esc(e.memo || e.minor)}">${esc(e.memo || e.minor)}</td><td class="muted">${esc(accName(e.accountId))}</td><td class="num">${won(e.unpaid)}</td><td>${payBtn(e, e.date.slice(0, 7))}</td></tr>`).join("")}</tbody></table></div>`).join(""); };
   openModal(`<h3>미지급 목록 <button class="btn sm ghost" data-act="close">닫기</button></h3>
   <p class="muted">카드값이 실제로 빠져나가면 '결제완료'를 눌러주세요. 그때 결제 계좌 잔액에서 빠져요. 사람별로 한 번에 처리할 수도 있어요.</p>
   ${people.map((o) => `<div class="card unpaid-p" style="box-shadow:none;border:1px solid var(--line);margin-bottom:10px"><h3><span class="chip ${o.cls}">${esc(o.name)}</span> <span class="row"><b>${won(sum(o.es))}원 · ${o.es.length}건</b><button class="btn sm pay ${o.cls}" data-act="clearOwner" data-owner="${o.key}">${esc(o.name)} 모두 결제완료</button></span></h3>
@@ -966,7 +987,7 @@ store.importMonth = (ym, entries) => { const olds = Object.keys(entries).map((id
   record(async () => { for (const [id, o] of olds) await (o ? raw.saveEntry(o, null) : raw.deleteEntry(ym, id)); }); return raw.importMonth(ym, entries); };
 const ACT_LABELS = { delEntry: "기록 삭제", clearUnpaid: "결제완료", clearMethod: "결제완료", clearOwner: "사람별 결제완료", pickPay: "색상 변경", resetPay: "색상 초기화", resetTheme: "색상 초기화", resetChart: "색상 초기화", delAccount: "계좌 삭제", copyPrevBudget: "지난달 예산 복사", addBudgetLine: "예산 항목 추가",
   delBudgetLine: "예산 항목 삭제", saveTemplate: "기본 예산 저장", addMethod: "결제수단 추가", delMethod: "결제수단 삭제", delMethods: "결제수단 삭제", offMethods: "결제수단 사용 안 함",
-  addCat: "분류 추가", delCat: "분류 삭제", addGrp: "예산 그룹 추가", delGrp: "예산 그룹 삭제", pickColor: "색상 변경", resetColors: "색상 초기화", doImport: "엑셀 가져오기",
+  addCat: "분류 추가", addBank: "은행 추가", delBank: "은행 삭제", delCat: "분류 삭제", addGrp: "예산 그룹 추가", delGrp: "예산 그룹 삭제", pickColor: "색상 변경", resetColors: "색상 초기화", doImport: "엑셀 가져오기",
   saveLink: "예산 연결", clearLink: "예산 연결 해제", suggestLinks: "연결 추천 채우기" };
 const FORM_LABELS = { entry: "기록 저장", account: "계좌 저장", closeSav: "만기·해지 처리" };
 function beginAction(ev) {
@@ -1036,6 +1057,11 @@ document.addEventListener("click", async (ev) => {
     case "sortReset": ui.sorts[d.t] = null; return render();
     case "yearTab": ui.yearTab = d.k; return render();
     case "ledOwner": ui.ledOwner = d.k; return render();
+    case "cardOwner": ui.cardOwner = d.k; return render();
+    case "addBank": { const inp = $("input.bank-new"); const nm = (inp && inp.value || "").trim(); if (!nm) return toast("은행 이름을 적어주세요");
+      const list = bankList(); if (list.includes(nm)) return toast("이미 있는 은행이에요"); return run(store.setMaster(["banks"], [...list, nm].sort(ko)), "추가했어요"); }
+    case "delBank": { const list = bankList(), b = list[Number(d.i)]; if (!b || !confirm(`'${b}'을(를) 은행 목록에서 지울까요?`)) return;
+      return run(store.setMaster(["banks"], list.filter((_, i) => i !== Number(d.i))), "지웠어요"); }
     case "assetOwner": ui.assetOwner = d.k; return render();
     case "openUnpaid": return unpaidModal();
     case "history": return historyModal(d.id);
@@ -1160,6 +1186,13 @@ function ensureMonthLines() {
 document.addEventListener("change", async (ev) => {
   const el = ev.target;
   if (redrawing) return;
+  if (el.dataset.bank && modal && modal.kind === "account" && el.value === "__new") { // 새 은행: 목록에 추가하고 바로 선택
+    const nm = (prompt("추가할 은행 이름을 적어주세요 (예: 케이뱅크)") || "").trim();
+    readAccountForm();
+    if (nm) { modal.a.bank = nm; const list = bankList(); if (!list.includes(nm)) await run(store.setMaster(["banks"], [...list, nm].sort(ko))); }
+    else modal.a.bank = modal.a.bank === "__new" ? "" : modal.a.bank;
+    redrawing = true; try { $("#modal-root").innerHTML = ""; drawAccountModal(); } finally { redrawing = false; } return;
+  }
   if (el.dataset.achange && modal && modal.kind === "account") { redrawing = true; try { readAccountForm(); $("#modal-root").innerHTML = ""; drawAccountModal(); } finally { redrawing = false; } return; }
   if (el.dataset.mchange === "memo" && modal && modal.kind === "entry") { // 다시 그리지 않고 적립 계좌만 추천
     readEntryForm();
