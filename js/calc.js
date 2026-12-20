@@ -158,10 +158,18 @@ export function savingsInfo(S, acc, today = todayStr()) {
 }
 
 // ── 월 요약 (12월!C5~C7 + 대시보드)
+// 리포트에서 뺄 기록: 이월·보증금처럼 실제 벌거나 쓴 돈이 아닌 것 (계좌 잔액에는 그대로 반영)
+export const DEFAULT_REPORT_EXCLUDE = ["이월", "보증금"];
+export function reportExcluded(master, e) {
+  if (e.type === "transfer") return false;
+  const keys = (master.reportExclude ?? DEFAULT_REPORT_EXCLUDE).map((k) => String(k).trim()).filter(Boolean);
+  return keys.some((k) => e.minor === k || e.major === k || String(e.memo || "").includes(k));
+}
 export function monthSummary(S, ym) {
   const accs = S.master.accounts || {};
-  const r = { incomeFixed: 0, incomeExtra: 0, saving: 0, fixed: 0, variable: 0, unpaid: 0, transferSaving: 0, byMajor: {} };
+  const r = { incomeFixed: 0, incomeExtra: 0, saving: 0, fixed: 0, variable: 0, unpaid: 0, transferSaving: 0, byMajor: {}, excludedIn: 0, excludedOut: 0 };
   for (const e of entriesOf(S, ym)) {
+    if (reportExcluded(S.master, e)) { if (e.type === "income") r.excludedIn += n(e.amount); else r.excludedOut += consume(e); r.unpaid += n(e.unpaid); continue; }
     if (e.type === "income") { if (e.section === "extra") r.incomeExtra += n(e.amount); else r.incomeFixed += n(e.amount); }
     else if (e.type === "expense") {
       const c = consume(e);
@@ -187,7 +195,7 @@ export function calendar(S, ym, today = todayStr()) {
   const [y, m] = ym.split("-").map(Number);
   const first = new Date(y, m - 1, 1), days = new Date(y, m, 0).getDate();
   const byDay = {};
-  for (const e of entriesOf(S, ym)) if (e.type === "expense" && e.section === "variable") byDay[e.date] = (byDay[e.date] || 0) + consume(e);
+  for (const e of entriesOf(S, ym)) if (e.type === "expense" && e.section === "variable" && !reportExcluded(S.master, e)) byDay[e.date] = (byDay[e.date] || 0) + consume(e);
   const cells = [];
   for (let i = 0; i < first.getDay(); i++) cells.push(null);
   let noSpend = 0;
@@ -207,6 +215,7 @@ export function groupEntries(S, ym, g) {
   const accs = S.master.accounts || {};
   const mt = g.match || {}, v = mt.values || [], out = [];
   for (const e of entriesOf(S, ym)) {
+    if (reportExcluded(S.master, e)) continue;
     if (mt.field === "saving") {
       if (e.type === "expense" && e.section === "saving") out.push({ e, amt: consume(e) });
       else if (e.type === "transfer" && isSavingsKind(accs[e.toId]) && !isSavingsKind(accs[e.fromId])) out.push({ e, amt: n(e.amount) });
@@ -415,6 +424,7 @@ export function yearly(S, year) {
   const methodBy = {};
   months.forEach((ym, i) => {
     for (const e of entriesOf(S, ym)) {
+      if (reportExcluded(S.master, e)) continue;
       if (e.type === "income") { incomeBy[e.minor || "기타"] = incomeBy[e.minor || "기타"] || Array(12).fill(0); incomeBy[e.minor || "기타"][i] += n(e.amount); }
       if (e.type === "expense" && e.methodId) { methodBy[e.methodId] = methodBy[e.methodId] || Array(12).fill(0); methodBy[e.methodId][i] += consume(e); }
     }

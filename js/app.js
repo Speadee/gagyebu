@@ -289,7 +289,7 @@ function ledger() {
   const exp = (sec) => list.filter((e) => e.type === "expense" && (e.section || "variable") === sec);
   const fixedBudget = C.fixedBudgetTotal(S, ym), varBudget = C.variableBudget(S, ym);
   return `<h2 class="page">${ymLabel(ym)} 내역</h2>
-  <div class="grid g4">${kpi("총 수입", sm.income, "", "t-mint")}${kpi("총 지출 (소비+저축성)", sm.consume + sm.saving, `저축 이체 ${won(sm.transferSaving)}원 별도`, "t-pink")}${kpi("차액", sm.income - sm.consume - sm.saving, "수입 − 지출", "t-sky")}${kpi("미지급", sm.unpaid, "이번 달 카드값 중 결제 전", "t-peach")}</div>
+  <div class="grid g4">${kpi("총 수입", sm.income, sm.excludedIn || sm.excludedOut ? `리포트 제외 ${won(sm.excludedIn + sm.excludedOut)}원 별도` : "", "t-mint")}${kpi("총 지출 (소비+저축성)", sm.consume + sm.saving, `저축 이체 ${won(sm.transferSaving)}원 별도`, "t-pink")}${kpi("차액", sm.income - sm.consume - sm.saving, "수입 − 지출", "t-sky")}${kpi("미지급", sm.unpaid, "이번 달 카드값 중 결제 전", "t-peach")}</div>
   <div class="row" style="margin:16px 0 4px"><div class="seg">${[["all", "전체"], ["income", "수입"], ["expense", "지출"], ["transfer", "이체"]].map(([k, t]) => `<button class="${ui.ledgerTab === k ? "on" : ""}" data-act="ledgerTab" data-k="${k}">${t}</button>`).join("")}</div>
     <span class="spacer"></span>
     ${ownerFilter("ledOwner", who)}
@@ -307,7 +307,7 @@ function incomeTable(title, sec, rows) {
   const total = rows.reduce((s, e) => s + Number(e.amount || 0), 0);
   return `<div class="card"><h3>${title} <span class="row"><b>${won(total)}원</b><button class="btn sm" data-act="newEntry" data-type="income" data-section="${sec}">+ 추가</button></span></h3>
   ${mEntries(rows, "income")}${rows.length ? `<div class="tbl-wrap only-pc"><table class="tbl"><thead><tr><th>날짜</th><th>소분류</th><th>계좌</th><th>내용</th><th class="num">금액</th><th></th></tr></thead><tbody>
-  ${rows.map((e) => `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${esc(e.minor)}</td><td>${accCell(e.accountId)}</td><td>${esc(e.memo)}</td><td class="num">${won(e.amount)}</td>${copyBtn(e)}</tr>`).join("")}</tbody></table></div>` : `<div class="empty">기록이 없어요</div>`}</div>`;
+  ${rows.map((e) => `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${esc(e.minor)}</td><td>${accCell(e.accountId)}</td><td>${esc(e.memo)}${C.reportExcluded(M(), e) ? ` <span class="chip gray xr">리포트 제외</span>` : ""}</td><td class="num">${won(e.amount)}</td>${copyBtn(e)}</tr>`).join("")}</tbody></table></div>` : `<div class="empty">기록이 없어요</div>`}</div>`;
 }
 // 휴대폰용 내역 카드 (표 대신): 한 기록 = 두 줄
 function mEntries(rows, kind) {
@@ -322,7 +322,7 @@ function mEntries(rows, kind) {
     const extra = kind === "expense" && e.discount ? `할인 ${won(e.discount)}` : "";
     return `<div class="mrow click" data-act="editEntry" data-ym="${e.date.slice(0, 7)}" data-id="${e.id}">
       <div class="md">${md(e.date)}</div>
-      <div class="mm"><div class="mt">${esc(title)}</div><div class="ms">${sub}${extra ? ` · ${extra}` : ""}${e.note ? ` · ${esc(e.note)}` : ""}</div></div>
+      <div class="mm"><div class="mt">${esc(title)}${C.reportExcluded(M(), e) ? ` <span class="chip gray xr">리포트 제외</span>` : ""}</div><div class="ms">${sub}${extra ? ` · ${extra}` : ""}${e.note ? ` · ${esc(e.note)}` : ""}</div></div>
       <div class="ma"><b class="${kind === "income" ? "pos" : ""}">${kind === "income" ? "+" : ""}${won(amt)}</b>
         ${Number(e.unpaid) ? `<div class="mu"><span class="c-peach">미지급 ${won(e.unpaid)}</span> ${payBtn(e, e.date.slice(0, 7))}</div>` : ""}</div>
     </div>`; }).join("")}</div>`;
@@ -334,7 +334,7 @@ function expenseTable(title, sec, rows, budget, showRun = true) {
   return `<div class="card" style="margin-top:14px"><h3>${title} <span class="row">${budget ? `<span class="muted">예산 ${won(budget)} · 남음 <b class="${budget - tot < 0 ? "neg" : ""}">${won(budget - tot)}</b></span>` : ""}<b>${won(tot)}원</b><button class="btn sm" data-act="newEntry" data-type="expense" data-section="${sec}">+ 추가</button></span></h3>
   ${mEntries(rows, "expense")}${rows.length ? `<div class="tbl-wrap only-pc"><table class="tbl"><thead><tr><th>날짜</th><th>구분(결제수단)</th><th>결제 계좌</th><th>대분류</th><th>소분류</th><th>내용</th><th class="num">결제금액</th><th class="num">할인</th><th class="num">미지급</th><th class="num">실지출</th>${runCol ? `<th class="num">예산 잔액</th>` : ""}${sec === "saving" ? "<th>적립 계좌</th>" : ""}<th>비고</th><th></th></tr></thead><tbody>
   ${rows.map((e) => { run -= C.consume(e); const m = meth(e.methodId);
-    return `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${m ? esc(m.name) : "—"}</td><td>${accCell(e.accountId)}</td><td>${esc(e.major)}</td><td>${esc(e.minor)}</td><td>${esc(e.memo)}</td>
+    return `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${m ? esc(m.name) : "—"}</td><td>${accCell(e.accountId)}</td><td>${esc(e.major)}</td><td>${esc(e.minor)}</td><td>${esc(e.memo)}${C.reportExcluded(M(), e) ? ` <span class="chip gray xr">리포트 제외</span>` : ""}</td>
     <td class="num">${won(e.amount)}</td><td class="num">${e.discount ? won(e.discount) : ""}</td>
     <td class="num">${Number(e.unpaid) ? `<span class="c-peach">${won(e.unpaid)}</span> ${payBtn(e, ui.ym)}` : ""}</td>
     <td class="num"><b>${won(C.consume(e))}</b></td>${runCol ? `<td class="num ${run < 0 ? "neg" : ""}">${won(run)}</td>` : ""}${sec === "saving" ? `<td>${e.toId ? esc(accName(e.toId)) : '<span class="muted">—</span>'}</td>` : ""}<td class="muted">${esc(e.note)}</td>${copyBtn(e)}</tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">기록이 없어요</div>`}</div>`;
@@ -607,6 +607,7 @@ function settings() {
     <div class="form">${m.members.map((x, i) => `<div class="field"><label>가구원 ${i + 1} 이름</label><input data-change="memberName" data-i="${i}" value="${esc(x.name)}"></div>`).join("")}
     <div class="field"><label>월 목표 저축액</label><input inputmode="numeric" data-change="goalNum" data-k="monthlySaving" value="${won(g.monthlySaving)}"></div>
     <div class="field"><label>월 목표 저축률 (%)</label><input inputmode="decimal" data-change="goalRate" value="${Math.round((g.savingRate || 0) * 100)}"></div>
+    <div class="field full"><label>리포트에서 뺄 기록 (소분류·대분류 이름이나 내용에 들어간 단어, 쉼표로 구분)</label><input data-change="reportExclude" value="${esc((m.reportExclude ?? C.DEFAULT_REPORT_EXCLUDE).join(", "))}" placeholder="예: 이월, 보증금"><div class="help">여기 해당하는 수입·지출은 대시보드·월별 요약·연간·연도별 리포트·무지출 달력에서 빠져요. 계좌 잔액에는 그대로 반영돼요.</div></div>
     <div class="field full"><label>올해 재무 목표 (한 줄에 하나)</label><textarea class="note" data-change="goalList" data-k="yearly">${esc((g.yearly || []).join("\n"))}</textarea></div>
     <div class="field full"><label>재무 일정 (한 줄에 하나)</label><textarea class="note" data-change="goalList" data-k="schedule">${esc((g.schedule || []).join("\n"))}</textarea></div></div>
     <p class="muted">가구원 이름을 바꾸면 '(이름)급여' 같은 수입 소분류와 결제수단의 구분도 같은 이름으로 맞춰주세요.</p>
@@ -1195,6 +1196,7 @@ document.addEventListener("change", async (ev) => {
   const d = el.dataset, m = M();
   const list = (v) => v.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
   switch (k) {
+    case "reportExclude": return run(store.setMaster(["reportExclude"], el.value.split(/[,\n]/).map((x) => x.trim()).filter(Boolean)), "저장했어요");
     case "ownerHex": return run(store.setMaster(["ownerColors", el.dataset.owner], el.value.toUpperCase()));
     case "payHex": return run(store.setMaster(["payColors", el.dataset.owner], el.value.toUpperCase()));
     case "themeColor": return run(store.setMaster(["themeColors", el.dataset.var], el.value.toUpperCase()));
