@@ -252,23 +252,36 @@ export function budgetActuals(S, ym) {
   for (const g of M.budgetGroups || []) if (g.match && g.match.field !== "none") groupCands[g.id] = groupEntries(S, ym, g).map((x) => x.e);
   const gById = Object.fromEntries((M.budgetGroups || []).map((g) => [g.id, g]));
   const take = (r, e) => { taken.add(e.id); const a = amtOf(e), k = entryOwnerKey(M, e); r[k in r ? k : "common"] += a; r.total += a; r.entries.push(e); };
-  for (const l of lines) { // 위에 있는 항목부터 먼저 가져감 (중복 계산 방지)
-    const toks = linkTokens(l.link), r = { linked: toks.length > 0, entries: [], total: 0 };
-    for (const k of keys) r[k] = 0;
-    const pool = groupCands[l.group] || cands, act0 = l.actual || {};
-    const hasManual = keys.some((k) => act0[k] != null && act0[k] !== "");
-    if (r.linked) {
-      // 항목은 자기 그룹에 속한 내역 안에서만 찾음 (예: 저축성지출 그룹의 '여행' → 여행적금 납입만, 여행 지출은 제외)
-      for (const e of pool) if (!taken.has(e.id) && lineHit(M, toks, e)) take(r, e);
-      // 대분류로 묶는 그룹인데 그룹 밖 소분류를 연결한 경우 (예: 개인 고정비의 '교통비' → 유류교통비 › 버스/지하철)
-      const g = gById[l.group];
-      if (g && g.match && g.match.field === "major") for (const e of cands) if (!taken.has(e.id) && e.type === "expense" && toks.includes(e.minor)) take(r, e);
-    } else if (!l.linkSet && !hasManual) {
-      // 연결을 정하지 않은 항목은 이름이 소분류·대분류와 똑같으면 자동으로 연결 (예: '유독', '통신비')
-      const nm = lineKey(l.name);
-      for (const e of pool) if (!taken.has(e.id) && e.type === "expense" && (e.minor === nm || e.major === nm)) take(r, e);
-      if (r.entries.length) { r.linked = true; r.auto = true; }
-    }
+  // 이름 비교는 띄어쓰기·대소문자 무시
+  const nz = (v) => String(v || "").replace(/\s+/g, "").toLowerCase();
+  const res = {};
+  for (const l of lines) { const r = { linked: false, entries: [], total: 0 }; for (const k of keys) r[k] = 0; res[l.id] = r; }
+  const isMajorGroup = (l) => { const g = gById[l.group]; return !!(g && g.match && g.match.field === "major"); };
+  const hasManual = (l) => { const a = l.actual || {}; return keys.some((k) => a[k] != null && a[k] !== ""); };
+  // 1) 직접 연결한 항목 (위에 있는 항목부터)
+  for (const l of lines) {
+    const toks = linkTokens(l.link); if (!toks.length) continue;
+    const r = res[l.id], tz = toks.map(nz); r.linked = true;
+    // 항목은 자기 그룹에 속한 내역 안에서 찾음 (예: 저축성지출 그룹의 '여행' → 여행적금 납입만)
+    for (const e of groupCands[l.group] || cands) if (!taken.has(e.id) && (lineHit(M, toks, e) || tz.includes(nz(e.minor)))) take(r, e);
+    // 대분류로 묶는 그룹은 연결한 소분류가 다른 대분류에 있어도 가져옴 (예: 교통비 → 유류교통비 › 버스/지하철)
+    if (isMajorGroup(l)) for (const e of cands) if (!taken.has(e.id) && e.type === "expense" && tz.includes(nz(e.minor))) take(r, e);
+  }
+  // 2) 연결을 안 정한 항목: 이름 = 소분류인 지출 (예: '유독', '아이클라우드')
+  const autoLines = lines.filter((l) => !linkTokens(l.link).length && !hasManual(l));
+  for (const l of autoLines) {
+    const nm = nz(l.name), r = res[l.id];
+    const pool = isMajorGroup(l) ? cands : groupCands[l.group] || cands;
+    for (const e of pool) if (!taken.has(e.id) && e.type === "expense" && nz(e.minor) === nm) take(r, e);
+  }
+  // 3) 그래도 남은 것: 이름 = 대분류인 지출 (예: '통신비') — 소분류로 먼저 가져간 건 빼고
+  for (const l of autoLines) {
+    const nm = nz(l.name), r = res[l.id];
+    for (const e of groupCands[l.group] || cands) if (!taken.has(e.id) && e.type === "expense" && nz(e.major) === nm) take(r, e);
+  }
+  for (const l of autoLines) { const r = res[l.id]; if (r.entries.length) { r.linked = true; r.auto = true; } }
+  for (const l of lines) {
+    const r = res[l.id];
     if (!r.linked) {
       const act = l.actual || {};
       for (const k of keys) { r[k] = n(act[k]); r.total += r[k]; }
