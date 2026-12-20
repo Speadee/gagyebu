@@ -242,7 +242,7 @@ function dashboard() {
   </div>`;
 }
 function kpi(label, val, hint, tone, extra = "") {
-  return `<div class="card kpi ${tone}"><div class="label">${label}</div><div class="val ${val < 0 ? "neg" : ""}">${won(val)}<span class="muted">원</span></div><div class="hint">${hint}</div>${extra}</div>`;
+  return `<div class="card kpi ${tone}"><div class="label">${label}</div><div class="val ${val < 0 ? "neg" : ""}">${won(val)}<span class="muted">원</span></div><div class="hint">${String(hint ?? "").split(" · ").map((h) => `<span class="hp">${h}</span>`).join('<span class="sep"> · </span>')}</div>${extra}</div>`;
 }
 function noteCard(title, key, val) {
   return `<div class="card"><h3>${title}</h3><textarea class="note" data-change="note" data-key="${key}" placeholder="한 줄에 하나씩 적어보세요">${esc(val || "")}</textarea></div>`;
@@ -382,7 +382,7 @@ function fixedBudgetTable(ym, b) {
   const cols = b.cols, A = C.budgetActuals(S, ym);
   const sum = (key, arr) => arr.reduce((t, x) => t + (Number(x[key]) || 0), 0);
   const diffCell = (bud, act) => `<td class="num ${bud - act < 0 ? "neg" : act ? "pos" : ""}">${bud || act ? wonS(bud - act) : ""}</td>`;
-  const linkBtn = (l, r) => `<button class="btn sm ${r.linked ? "" : "ghost"}" data-act="editLink" data-id="${l.id}" title="내역과 연결">${r.linked ? `🔗 ${esc(C.linkTokens(l.link).join(", "))}` : "직접 입력"}</button>`;
+  const linkBtn = (l, r) => `<button class="btn sm ${r.linked ? "" : "ghost"}" data-act="editLink" data-id="${l.id}" title="내역과 연결">${r.auto ? `🔗 자동: ${esc(l.name)}` : r.linked ? `🔗 ${esc(C.linkTokens(l.link).join(", "))}` : "직접 입력"}</button>`;
   let gBud = Object.fromEntries(cols.map((c) => [c.key, 0])), gAct = { ...gBud };
   const body = b.groups.map((g) => {
     const lines = b.lines.filter((l) => l.group === g.id), un = A.unlinked[g.id];
@@ -425,7 +425,8 @@ function linkModal(id) {
   const accs = M().accounts || {};
   const g = (M().budgetGroups || []).find((x) => x.id === l.group);
   const pool = g && g.match && g.match.field !== "none" ? C.groupEntries(S, ui.ym, g).map((x) => x.e) : C.entriesOf(S, ui.ym).filter((e) => e.type === "expense" || e.type === "transfer");
-  const hits = toks.length ? pool.filter((e) => toks.some((t) => e.minor === t || (e.memo || "").includes(t) || (e.toId && accs[e.toId] && accs[e.toId].name.includes(t)))) : [];
+  let hits = toks.length ? pool.filter((e) => toks.some((t) => e.minor === t || (e.memo || "").includes(t) || (e.toId && accs[e.toId] && accs[e.toId].name.includes(t)))) : [];
+  if (toks.length && g && g.match && g.match.field === "major") { const ids = new Set(hits.map((e) => e.id)); hits = hits.concat(C.entriesOf(S, ui.ym).filter((e) => e.type === "expense" && !ids.has(e.id) && toks.includes(e.minor))); }
   openModal(`<h3>'${esc(l.name)}' 내역 연결 <button class="btn sm ghost" data-act="close">닫기</button></h3>
   <p class="muted">'${esc(g ? g.name : "")}' 그룹에 들어가는 이번 달 내역 중 <b>소분류가 같거나</b>, <b>내용·적립 계좌 이름에 키워드가 들어간</b> 것을 이 항목의 실제 금액으로 계산해요. 여러 개는 쉼표(,)로 구분해요.</p>
   <div class="field"><label>연결할 소분류·키워드</label><input data-change="linkValue" value="${esc(modal.value)}" placeholder="예: 월세 / SH / 청년도약"><div class="help">같은 이름('${esc(l.name)}')의 예산 항목은 모든 달에 이 연결이 함께 적용돼요.</div></div>

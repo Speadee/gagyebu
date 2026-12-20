@@ -250,17 +250,26 @@ export function budgetActuals(S, ym) {
   const taken = new Set(), byLine = {};
   const groupCands = {};
   for (const g of M.budgetGroups || []) if (g.match && g.match.field !== "none") groupCands[g.id] = groupEntries(S, ym, g).map((x) => x.e);
+  const gById = Object.fromEntries((M.budgetGroups || []).map((g) => [g.id, g]));
+  const take = (r, e) => { taken.add(e.id); const a = amtOf(e), k = entryOwnerKey(M, e); r[k in r ? k : "common"] += a; r.total += a; r.entries.push(e); };
   for (const l of lines) { // 위에 있는 항목부터 먼저 가져감 (중복 계산 방지)
     const toks = linkTokens(l.link), r = { linked: toks.length > 0, entries: [], total: 0 };
     for (const k of keys) r[k] = 0;
+    const pool = groupCands[l.group] || cands, act0 = l.actual || {};
+    const hasManual = keys.some((k) => act0[k] != null && act0[k] !== "");
     if (r.linked) {
       // 항목은 자기 그룹에 속한 내역 안에서만 찾음 (예: 저축성지출 그룹의 '여행' → 여행적금 납입만, 여행 지출은 제외)
-      for (const e of groupCands[l.group] || cands) {
-        if (taken.has(e.id) || !lineHit(M, toks, e)) continue;
-        taken.add(e.id); const a = amtOf(e), k = entryOwnerKey(M, e);
-        r[k in r ? k : "common"] += a; r.total += a; r.entries.push(e);
-      }
-    } else {
+      for (const e of pool) if (!taken.has(e.id) && lineHit(M, toks, e)) take(r, e);
+      // 대분류로 묶는 그룹인데 그룹 밖 소분류를 연결한 경우 (예: 개인 고정비의 '교통비' → 유류교통비 › 버스/지하철)
+      const g = gById[l.group];
+      if (g && g.match && g.match.field === "major") for (const e of cands) if (!taken.has(e.id) && e.type === "expense" && toks.includes(e.minor)) take(r, e);
+    } else if (!l.linkSet && !hasManual) {
+      // 연결을 정하지 않은 항목은 이름이 소분류·대분류와 똑같으면 자동으로 연결 (예: '유독', '통신비')
+      const nm = lineKey(l.name);
+      for (const e of pool) if (!taken.has(e.id) && e.type === "expense" && (e.minor === nm || e.major === nm)) take(r, e);
+      if (r.entries.length) { r.linked = true; r.auto = true; }
+    }
+    if (!r.linked) {
       const act = l.actual || {};
       for (const k of keys) { r[k] = n(act[k]); r.total += r[k]; }
       r.manual = keys.some((k) => act[k] != null && act[k] !== "");
@@ -302,7 +311,8 @@ export function budgetLines(S, ym) {
   const b = S.months[ym] && S.months[ym].budget;
   const raw = b && b.lines ? Object.values(b.lines).sort((x, y) => (x.order ?? 0) - (y.order ?? 0) || String(x.id).localeCompare(String(y.id)))
     : (S.master.budgetTemplate || []).map((l, i) => ({ ...l, order: i }));
-  return raw.map((l) => ({ ...l, link: lineLink(S.master, l) }));
+  const bl = S.master.budgetLinks || {};
+  return raw.map((l) => ({ ...l, link: lineLink(S.master, l), linkSet: Object.prototype.hasOwnProperty.call(bl, lineKey(l.name)) || !!l.link }));
 }
 export const lineTotal = (l) => n(l.common) + n(l.junhee) + n(l.changmin);
 export function groupBudget(S, ym, g) {
