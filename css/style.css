@@ -333,7 +333,9 @@ h2.page{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .field input[type=date]::-webkit-datetime-edit{padding:0;line-height:40px}
 /* 표가 화면보다 넓어지지 않게: 글자 칸은 줄바꿈(단어 단위), 숫자 칸은 한 줄 */
 .tbl{width:100%}
-.tbl td:not(.num),.tbl th{white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+.tbl td:not(.num){white-space:normal;word-break:keep-all;overflow-wrap:normal}
+.tbl th{white-space:nowrap}
+.tbl.bud th{white-space:normal;word-break:keep-all}
 .tbl td .btn{white-space:nowrap}
 .tbl td .chip{white-space:nowrap}
 .tbl input.cell{width:min(100px,100%)}
@@ -388,3 +390,9 @@ body.modal-open{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 .bank-chip .x:hover{color:var(--pink-d)}
 .tbl.unp td.ud,.tbl.unp td.num{white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important}
 @media (max-width:640px){.tbl.rl.unp td.ud,.tbl.rl.unp td.num,.tbl.rl.unp td:last-child{flex:none}}
+/* 요약 카드 설명: 항목이 중간에서 끊기지 않게, 휴대폰은 한 줄에 하나씩 */
+.kpi .hint .hp{display:inline-block}
+@media (max-width:640px){
+  .kpi .hint .hp{display:block}
+  .kpi .hint .sep{display:none}
+}
