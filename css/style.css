@@ -362,3 +362,29 @@ h2.page .seg{font-size:14px}
   .tbl.rc.bud input.cell:not(.name)::placeholder{color:var(--sub)}
 }
 .chip.xr{font-size:11px;padding:1px 6px;font-weight:500;vertical-align:1px}
+
+/* 팝업이 열리면 뒤 화면 고정 */
+body.modal-open{position:fixed;left:0;right:0;width:100%;overflow:hidden}
+.modal-bg{overscroll-behavior:contain}
+.modal{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+
+/* 미지급 목록: 내용이 길면 잘라서 한 줄 유지 */
+.tbl.unp{table-layout:fixed;width:100%}
+.tbl.unp td.ud{width:44px;color:var(--sub)}
+.tbl.unp td.um{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+.tbl.unp td.num{width:84px}
+.tbl.unp td:last-child{width:76px;text-align:right}
+@media (max-width:640px){
+  .tbl.rl.unp tr{flex-wrap:nowrap!important}
+  .tbl.rl.unp td.um{flex:1 1 auto;min-width:0}
+  .tbl.rl.unp td.muted{display:none}
+  .tbl.rl.unp td.num{margin-left:0;width:auto}
+  .tbl.rl.unp td:last-child{width:auto}
+  .tbl.rl.unp .btn{white-space:nowrap}
+}
+/* 은행 목록 */
+.bank-chip{display:inline-flex;align-items:center;gap:4px;padding:4px 6px 4px 10px}
+.bank-chip .x{border:0;background:transparent;color:var(--sub);cursor:pointer;font-size:12px;padding:0 2px}
+.bank-chip .x:hover{color:var(--pink-d)}
+.tbl.unp td.ud,.tbl.unp td.num{white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important}
+@media (max-width:640px){.tbl.rl.unp td.ud,.tbl.rl.unp td.num,.tbl.rl.unp td:last-child{flex:none}}
