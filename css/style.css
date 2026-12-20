@@ -173,3 +173,11 @@ a{color:var(--lav-d);text-decoration:none} a:hover{text-decoration:underline}
 .theme-item input[type=color]{width:38px;height:30px;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--card);flex:none}
 .chart-cols{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .theme-item.mini{padding:6px 8px;gap:6px}
+.tbl th.sortable{cursor:pointer;user-select:none}
+.tbl th.sortable:hover{color:var(--ink)}
+.tbl th.sortable.on{color:var(--lav-d)}
+.tbl tr.expired td{opacity:.5;filter:grayscale(1)}
+.card.expired{opacity:.55;filter:grayscale(1);background:var(--bg);box-shadow:none;border:1px dashed var(--line)}
+.sav-sort{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:13px;font-weight:400}
+.sav-sort select{border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--card)}
+h2.page{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
