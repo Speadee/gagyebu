@@ -283,10 +283,17 @@ export function suggestLink(master, name) {
   if (acc) return clean;
   return ""; // 단서가 없으면 추천하지 않음 (직접 입력으로 남김)
 }
+// 예산 항목 연결은 이름 기준으로 모든 달에 공통 (master.budgetLinks[이름]). 없으면 예전처럼 그 달 값.
+export const lineKey = (name) => String(name || "").trim();
+export function lineLink(master, l) {
+  const bl = master.budgetLinks || {}, k = lineKey(l.name);
+  return Object.prototype.hasOwnProperty.call(bl, k) ? bl[k] || "" : l.link || "";
+}
 export function budgetLines(S, ym) {
   const b = S.months[ym] && S.months[ym].budget;
-  if (b && b.lines) return Object.values(b.lines).sort((x, y) => (x.order ?? 0) - (y.order ?? 0) || String(x.id).localeCompare(String(y.id)));
-  return (S.master.budgetTemplate || []).map((l, i) => ({ ...l, order: i }));
+  const raw = b && b.lines ? Object.values(b.lines).sort((x, y) => (x.order ?? 0) - (y.order ?? 0) || String(x.id).localeCompare(String(y.id)))
+    : (S.master.budgetTemplate || []).map((l, i) => ({ ...l, order: i }));
+  return raw.map((l) => ({ ...l, link: lineLink(S.master, l) }));
 }
 export const lineTotal = (l) => n(l.common) + n(l.junhee) + n(l.changmin);
 export function groupBudget(S, ym, g) {

@@ -349,7 +349,8 @@ function fixedBudgetTable(ym, b) {
   <tbody>${body}</tbody>
   <tfoot><tr><td>합계</td><td></td>${cols.map((c) => `<td class="num">${won(gBud[c.key])}</td>`).join("")}<td class="num">${won(tb)}</td>${cols.map((c) => `<td class="num">${won(gAct[c.key])}</td>`).join("")}<td class="num">${won(ta)}</td>${diffCell(tb, ta)}<td></td></tr></tfoot></table></div></div>`;
 }
-function saveLineField(id, field, value) { // 이 달 예산 + (같은 항목이 있으면) 기본 예산에도 연결 저장
+function saveLineField(id, field, value) { // 연결은 같은 이름의 항목 전체(모든 달)에 공통으로 저장
+  if (field === "link") { const l = C.budgetLines(S, ui.ym).find((x) => x.id === id); if (!l) return; return store.setMaster(["budgetLinks", C.lineKey(l.name)], value); }
   const lines = ensureMonthLines(); if (!lines[id]) return;
   lines[id][field] = value;
   const ps = [store.setMonth(ui.ym, ["budget", "lines"], lines)];
@@ -366,7 +367,7 @@ function linkModal(id) {
   const hits = toks.length ? pool.filter((e) => toks.some((t) => e.minor === t || (e.memo || "").includes(t) || (e.toId && accs[e.toId] && accs[e.toId].name.includes(t)))) : [];
   openModal(`<h3>'${esc(l.name)}' 내역 연결 <button class="btn sm ghost" data-act="close">닫기</button></h3>
   <p class="muted">'${esc(g ? g.name : "")}' 그룹에 들어가는 이번 달 내역 중 <b>소분류가 같거나</b>, <b>내용·적립 계좌 이름에 키워드가 들어간</b> 것을 이 항목의 실제 금액으로 계산해요. 여러 개는 쉼표(,)로 구분해요.</p>
-  <div class="field"><label>연결할 소분류·키워드</label><input data-change="linkValue" value="${esc(modal.value)}" placeholder="예: 월세 / SH / 청년도약"></div>
+  <div class="field"><label>연결할 소분류·키워드</label><input data-change="linkValue" value="${esc(modal.value)}" placeholder="예: 월세 / SH / 청년도약"><div class="help">같은 이름('${esc(l.name)}')의 예산 항목은 모든 달에 이 연결이 함께 적용돼요.</div></div>
   ${sug && !toks.includes(sug) ? `<div class="row" style="margin:6px 0"><span class="muted">추천:</span><button class="btn sm" data-act="linkAdd" data-v="${esc(sug)}">+ ${esc(sug)}</button></div>` : ""}
   <div class="muted" style="margin:10px 0 4px">이번 달 미리보기 ${hits.length}건${hits.length ? ` · ${won(hits.reduce((t, e) => t + (e.type === "expense" ? C.consume(e) : Number(e.amount)), 0))}원` : ""} <span>(위 항목이 먼저 가져간 내역은 실제 계산에서 빠질 수 있어요)</span></div>
   ${hits.length ? `<table class="tbl" style="font-size:13px"><tbody>${hits.slice(0, 15).map((e) => `<tr><td>${md(e.date)}</td><td>${esc(e.memo || e.minor)}</td><td class="muted">${esc(e.minor || "")}</td><td class="num">${won(e.type === "expense" ? C.consume(e) : e.amount)}</td></tr>`).join("")}</tbody></table>` : ""}
@@ -380,26 +381,43 @@ function entriesListModal(title, entries) {
 }
 
 // ───────────────────────── 계좌·적금 ─────────────────────────
+// 계좌 정렬: 기본 = 구분 > 종류 > 은행 > 이름 (가나다). 만료·사용 안 함은 항상 맨 뒤.
+// 머리글을 눌러 바꾼 정렬은 이 화면에만 적용되고 저장되지 않아요 (새로고침하면 기본으로).
+const isExpired = (a) => a.active === false || (a.kind === "적금" && ["만기", "해지"].includes((a.savings || {}).status));
+const ko = (x, y) => String(x ?? "").localeCompare(String(y ?? ""), "ko");
+const ACC_SORT_DEFAULT = ["owner", "kind", "bank", "name"];
+function sortAccounts(list, sort, valOf) {
+  const val = (a, k) => (valOf && valOf[k] ? valOf[k](a) : k === "name" ? stripOwner(a.name) : a[k]); // 이름은 (준희) 같은 앞머리 빼고 비교
+  const cmp = (a, b, k) => { const x = val(a, k), y = val(b, k); return typeof x === "number" || typeof y === "number" ? (Number(x) || 0) - (Number(y) || 0) : ko(x, y); };
+  return list.slice().sort((a, b) => (isExpired(a) - isExpired(b))
+    || (sort ? cmp(a, b, sort.key) * (sort.dir === "desc" ? -1 : 1) : 0)
+    || ACC_SORT_DEFAULT.reduce((r, k) => r || cmp(a, b, k), 0));
+}
+const sortTh = (table, key, label, num) => { const st = ui.sorts && ui.sorts[table], on = st && st.key === key;
+  return `<th class="sortable ${num ? "num" : ""} ${on ? "on" : ""}" data-act="sortBy" data-t="${table}" data-k="${key}" title="눌러서 정렬 (나만 보기, 저장 안 됨)">${label}${on ? (st.dir === "desc" ? " ▼" : " ▲") : ""}</th>`; };
 function assets() {
   const as = C.assetSummary(S);
   const accs = C.accountsList(M());
-  const normal = accs.filter((a) => a.kind !== "적금");
-  const savings = accs.filter((a) => a.kind === "적금");
   const balOf = Object.fromEntries(as.list.map((a) => [a.id, a.balance]));
+  ui.sorts = ui.sorts || {};
+  const normal = sortAccounts(accs.filter((a) => a.kind !== "적금"), ui.sorts.acc, { balance: (a) => balOf[a.id] ?? 0, opening: (a) => Number(a.opening) || 0 });
+  const savOf = (a) => C.savingsInfo(S, a);
+  const savings = sortAccounts(accs.filter((a) => a.kind === "적금"), ui.sorts.sav, { balance: (a) => savOf(a).balance, end: (a) => (a.savings || {}).end || "9999", monthly: (a) => Number((a.savings || {}).monthly) || 0 });
   return `<h2 class="page">계좌별 잔액</h2>
   <div class="grid g4">${kpi("사용 가능한 현금", as.cash, "입출금 합계", "t-sky")}${kpi("적금·예금", as.savings, "", "t-lav")}${kpi("투자", as.invest, "", "t-peach")}${kpi("합계", as.total, owners().map((o) => `${o} ${won(as.byOwner[o] || 0)}`).join(" · ") + (as.other ? ` · 기타 자산 ${won(as.other)} 별도` : ""), "t-mint")}</div>
   <div class="card" style="margin-top:14px"><h3>입출금·투자·기타 자산 계좌 <button class="btn sm" data-act="editAccount" data-new="1">+ 계좌 추가</button></h3>
-  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>구분</th><th>종류</th><th>은행</th><th>계좌명</th><th>용도</th><th>비고</th><th class="num">기초잔액 (기준월)</th><th class="num">현재 잔액</th><th></th></tr></thead><tbody>
-  ${normal.map((a) => `<tr class="click" data-act="editAccount" data-id="${a.id}" style="${a.active === false ? "opacity:.45" : ""}"><td>${ownerChip(a.owner)}</td><td>${esc(a.kind)}</td><td>${esc(a.bank)}</td><td><b>${esc(a.name)}</b></td><td>${esc(a.purpose)}</td><td class="muted">${esc(a.note)}</td><td class="num muted">${won(a.opening)} (${esc(a.openingMonth || "")})</td><td class="num"><b class="${(balOf[a.id] ?? 0) < 0 ? "neg" : ""}">${a.active === false ? "사용 안 함" : won(balOf[a.id])}</b></td><td><button class="btn sm ghost" data-act="history" data-id="${a.id}">내역</button></td></tr>`).join("")}
+  <div class="tbl-wrap"><table class="tbl"><thead><tr>${sortTh("acc", "owner", "구분")}${sortTh("acc", "kind", "종류")}${sortTh("acc", "bank", "은행")}${sortTh("acc", "name", "계좌명")}${sortTh("acc", "purpose", "용도")}${sortTh("acc", "note", "비고")}${sortTh("acc", "opening", "기초잔액 (기준월)", true)}${sortTh("acc", "balance", "현재 잔액", true)}<th>${ui.sorts.acc ? `<button class="btn sm ghost" data-act="sortReset" data-t="acc">기본 정렬</button>` : ""}</th></tr></thead><tbody>
+  ${normal.map((a) => `<tr class="click ${isExpired(a) ? "expired" : ""}" data-act="editAccount" data-id="${a.id}"><td>${ownerChip(a.owner)}</td><td>${esc(a.kind)}</td><td>${esc(a.bank)}</td><td><b>${esc(a.name)}</b></td><td>${esc(a.purpose)}</td><td class="muted">${esc(a.note)}</td><td class="num muted">${won(a.opening)} (${esc(a.openingMonth || "")})</td><td class="num"><b class="${(balOf[a.id] ?? 0) < 0 ? "neg" : ""}">${a.active === false ? "사용 안 함" : won(balOf[a.id])}</b></td><td><button class="btn sm ghost" data-act="history" data-id="${a.id}">내역</button></td></tr>`).join("")}
   </tbody></table></div><p class="muted">잔액 = 기초잔액 + 입금 − 출금(실지출) ± 이체. 기초잔액은 '기준월' 1일 시점의 실제 통장 잔액을 넣어주세요.<br>보증금·빌려준 돈처럼 돌려받을 돈은 종류를 '기타 자산'으로 만들어 두세요. 맡길 때와 돌려받을 때 모두 <b>이체</b>로 기록하면 수입·지출로 잡히지 않고, 현금성 자산 합계에서도 빠져요.</p></div>
-  <h2 class="page">적금·예금 <button class="btn sm" data-act="editAccount" data-new="1" data-kind="적금">+ 적금 추가</button></h2>
+  <h2 class="page">적금·예금 <button class="btn sm" data-act="editAccount" data-new="1" data-kind="적금">+ 적금 추가</button>
+  <span class="sav-sort"><span class="muted">정렬</span><select data-sortsel="sav" title="나만 보기, 저장 안 됨">${opt([["", "기본 (구분 › 은행)"], ["owner", "구분"], ["bank", "은행"], ["name", "이름"], ["balance:desc", "잔액 많은 순"], ["monthly:desc", "월 납입액 많은 순"], ["end", "만기일 빠른 순"]], ui.sorts.sav ? ui.sorts.sav.key + (ui.sorts.sav.dir === "desc" ? ":desc" : "") : "")}</select></span></h2>
   <div class="grid g3">${savings.map(savingCard).join("")}</div>`;
 }
 function savingCard(a) {
   const i = C.savingsInfo(S, a), sv = a.savings || {};
   const status = sv.status || "진행";
   const tone = status === "해지" || status === "만기" ? "gray" : i.alerts.length ? "m0" : "공용";
-  return `<div class="card sav" style="${status === "해지" ? "opacity:.5" : ""}">
+  return `<div class="card sav ${isExpired(a) ? "expired" : ""}">
     <div class="row"><span class="chip ${tone}">${esc(i.matured && status === "진행" ? "만기 확인" : status)}</span>${i.flex ? `<span class="chip t-sky c-sky">잔액 관리</span>` : ""}${ownerChip(a.owner)}<span class="muted">${esc(a.bank)}</span><span class="spacer"></span><button class="btn sm ghost" data-act="editAccount" data-id="${a.id}">수정</button></div>
     <div><b>${esc(a.name)}</b><div class="muted">${esc(a.note || a.purpose || "")}</div></div>
     <div class="big">${won(i.balance)}<span class="muted">원</span></div>
@@ -899,6 +917,8 @@ document.addEventListener("click", async (ev) => {
       for (const e of targets) await store.saveEntry({ ...e, unpaid: 0 }, e.date.slice(0, 7));
       toast(`${o.name} 결제완료 처리했어요`); return;
     }
+    case "sortBy": { const cur = ui.sorts[d.t]; ui.sorts[d.t] = cur && cur.key === d.k ? (cur.dir === "asc" ? { key: d.k, dir: "desc" } : null) : { key: d.k, dir: "asc" }; return render(); }
+    case "sortReset": ui.sorts[d.t] = null; return render();
     case "openUnpaid": return unpaidModal();
     case "history": return historyModal(d.id);
     case "closeSav": return closeSavingsModal(d.id);
@@ -960,7 +980,7 @@ document.addEventListener("click", async (ev) => {
     case "editLink": return linkModal(d.id);
     case "linkAdd": modal.value = [...C.linkTokens(modal.value), d.v].join(", "); return linkModal(modal.id);
     case "saveLink": { const v = C.linkTokens(modal.value).join(", "); const id = modal.id; closeModal(); return run(saveLineField(id, "link", v), v ? "연결했어요" : "연결을 해제했어요"); }
-    case "clearLink": { if (!confirm("이 항목의 연결을 해제할까요? 실제 금액은 직접 입력으로 바뀌어요.")) return; const id = modal.id; closeModal(); return run(saveLineField(id, "link", ""), "연결을 해제했어요"); }
+    case "clearLink": { if (!confirm("이 항목의 연결을 해제할까요? 같은 이름의 항목은 모든 달에서 해제되고, 실제 금액은 직접 입력으로 바뀌어요.")) return; const id = modal.id; closeModal(); return run(saveLineField(id, "link", ""), "연결을 해제했어요"); }
     case "lineEntries": {
       const A = C.budgetActuals(S, ui.ym);
       if (d.g) { const g = (M().budgetGroups || []).find((x) => x.id === d.g); return entriesListModal(`${g ? g.name : ""} · 연결 안 된 지출`, A.unlinked[d.g].entries); }
@@ -970,9 +990,10 @@ document.addEventListener("click", async (ev) => {
       const lines = ensureMonthLines(); let n = 0;
       for (const l of Object.values(lines)) if (!C.linkTokens(l.link).length && !(l.actual && Object.values(l.actual).some(Boolean))) { const sgt = C.suggestLink(M(), l.name); if (sgt) { l.link = sgt; n++; } }
       if (!n) return toast("추천할 항목이 없어요");
-      if (!confirm(`연결이 없는 ${n}개 항목에 이름으로 추천 연결을 채울까요? (기본 예산에도 저장돼요)`)) return;
-      const tpl = (M().budgetTemplate || []).map((t) => (lines[t.id] && !C.linkTokens(t.link).length ? { ...t, link: lines[t.id].link } : t));
-      await run(Promise.all([store.setMonth(ui.ym, ["budget", "lines"], lines), store.setMaster(["budgetTemplate"], tpl)]), `${n}개 항목을 연결했어요. 결과를 확인해 주세요`); return;
+      if (!confirm(`연결이 없는 ${n}개 항목에 이름으로 추천 연결을 채울까요? (같은 이름의 항목은 모든 달에 함께 적용돼요)`)) return;
+      const bl = { ...(M().budgetLinks || {}) };
+      for (const l of Object.values(lines)) if (C.linkTokens(l.link).length) bl[C.lineKey(l.name)] = l.link;
+      await run(store.setMaster(["budgetLinks"], bl), `${n}개 항목을 연결했어요. 결과를 확인해 주세요`); return;
     }
     case "addBudgetLine": {
       const groups = (M().budgetGroups || []).filter((g) => g.fixed);
@@ -1050,6 +1071,7 @@ document.addEventListener("change", async (ev) => {
     if (el.dataset.mchange === "amount") { const m = meth(modal.e.methodId); if (m && m.type === "credit" && modal.isNew) modal.e.unpaid = Math.max(0, (modal.e.amount || 0) - (modal.e.discount || 0)); }
     redrawing = true; try { drawEntryModal(); } finally { redrawing = false; } return;
   }
+  if (el.dataset.sortsel) { const [key, dir] = el.value.split(":"); ui.sorts[el.dataset.sortsel] = key ? { key, dir: dir || "asc" } : null; return render(); }
   const k = el.dataset.change; if (!k) return;
   const d = el.dataset, m = M();
   const list = (v) => v.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
