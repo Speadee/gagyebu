@@ -396,3 +396,9 @@ body.modal-open{position:fixed;left:0;right:0;width:100%;overflow:hidden}
   .kpi .hint .hp{display:block}
   .kpi .hint .sep{display:none}
 }
+/* 눌러서 내역 보기 */
+svg .hit{cursor:pointer;transition:opacity .15s}
+svg .hit:hover{opacity:.75}
+.legend .row.click,.tbl td.hitc{cursor:pointer}
+.legend .row.click:hover{background:var(--bg);border-radius:6px}
+.tbl td.hitc:hover{background:var(--lav);border-radius:6px}
