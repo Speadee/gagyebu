@@ -80,6 +80,9 @@ function applyOwnerColors() {
   for (const [v] of THEME_COLORS) { if (isHex(tc[v])) root.setProperty(`--${v}`, tc[v]); else root.removeProperty(`--${v}`); }
 }
 const ownerOfEntry = (e) => { const k = C.entryOwnerKey(M(), e); return ownerKeys().find((o) => o.key === k) || ownerKeys()[0]; };
+// 사람별 보기 버튼 (모두·공용·가구원) — 화면에서만, 저장 안 됨
+const ownerFilter = (act, cur) => `<div class="seg owner-f"><button class="${!cur ? "on" : ""}" data-act="${act}" data-k="">모두</button>${ownerKeys().map((o) => `<button class="${cur === o.key ? `on chip ${o.cls}` : ""}" data-act="${act}" data-k="${o.key}">${esc(o.name)}</button>`).join("")}</div>`;
+const ownerKeyOfName = (name) => (ownerKeys().find((o) => o.name === name) || ownerKeys()[0]).key;
 const payBtn = (e, ym) => `<button class="btn sm pay ${ownerOfEntry(e).cls}" data-act="clearUnpaid" data-ym="${ym}" data-id="${e.id}" title="${esc(ownerOfEntry(e).name)} · 결제 완료 → 계좌에서 빠짐">결제완료</button>`;
 // 계좌 이름 앞의 "(이름)" 접두어 — 구분을 고르면 자동으로 붙음
 const stripOwner = (name) => { const m = /^\((.+?)\)\s*/.exec(name || ""); return m && owners().includes(m[1]) ? name.slice(m[0].length) : (name || ""); };
@@ -161,9 +164,9 @@ function shell(body) {
   const name = user.displayName || user.email;
   return `${isDemo ? `<div class="demo-bar">데모 모드예요. 입력한 내용은 이 브라우저에만 저장돼요. (js/config.js에 Firebase 설정을 넣으면 실제 모드로 바뀌어요)</div>` : ""}
   <header class="top"><div class="top-in">
-    <div class="brand"><span class="dot"></span>우리집 가계부</div>
+    <div class="brand">우리집 가계부</div>
     <div class="month-nav"><button class="icon-btn" data-act="prevMonth" aria-label="이전 달">‹</button><button class="month-label" data-act="toggleMonthPicker" aria-haspopup="true" aria-expanded="${!!ui.monthPicker}">${ymLabel(ui.ym)} <span class="caret">▾</span></button><button class="icon-btn" data-act="nextMonth" aria-label="다음 달">›</button>${ui.monthPicker ? monthPicker() : ""}</div>
-    <div class="who">${esc(name)} ${S && S.master ? `<button class="btn sm ghost" data-act="openColors">🎨 색상</button>` : ""}${isDemo ? `<button class="btn sm ghost" data-act="resetDemo">데모 초기화</button>` : `<button class="btn sm ghost" data-act="logout">로그아웃</button>`}</div>
+    <div class="who only-pc">${esc(name)}</div>
   </div>
   <nav class="tabs">${VIEWS.map(([k, t]) => `<a href="#/${k}" class="${ui.view === k ? "on" : ""}">${t}</a>`).join("")}</nav></header>
   <div class="wrap">${body}</div>
@@ -172,7 +175,7 @@ function shell(body) {
   ${S && S.master ? `<button class="fab" data-act="newEntry">+ 기록하기</button>` : ""}`;
 }
 function loginView() {
-  return `<div class="login"><div class="card"><div class="brand" style="justify-content:center;font-size:22px"><span class="dot"></span>우리집 가계부</div>
+  return `<div class="login"><div class="card"><div class="brand" style="justify-content:center;font-size:22px">우리집 가계부</div>
   <p class="muted">가족 계정으로 로그인해 주세요.</p><button class="btn primary" data-act="login">Google 계정으로 로그인</button></div></div>`;
 }
 function errorView() {
@@ -272,19 +275,32 @@ function cardMini(rows) {
 
 // ───────────────────────── 월별 내역 ─────────────────────────
 function ledger() {
-  const ym = ui.ym, list = C.sortByDate(C.entriesOf(S, ym)), sm = C.monthSummary(S, ym);
+  const ym = ui.ym, sm = C.monthSummary(S, ym);
+  // 정렬·사람 필터: 이 화면에서만 (저장 안 됨)
+  const sort = ui.ledSort || "date-asc", who = ui.ledOwner || "";
+  const amtOf = (e) => (e.type === "expense" ? C.consume(e) : Number(e.amount) || 0);
+  let list = C.sortByDate(C.entriesOf(S, ym));
+  if (who) list = list.filter((e) => ownerOfEntry(e).key === who);
+  if (sort === "date-desc") list = list.slice().reverse();
+  else if (sort === "amt-desc") list = list.slice().sort((a, b) => amtOf(b) - amtOf(a));
+  else if (sort === "amt-asc") list = list.slice().sort((a, b) => amtOf(a) - amtOf(b));
+  const plainView = sort === "date-asc" && !who; // 예산 잔액(누적)은 날짜순·전체일 때만 의미가 있어요
   const inc = (sec) => list.filter((e) => e.type === "income" && (e.section || "fixed") === sec);
   const exp = (sec) => list.filter((e) => e.type === "expense" && (e.section || "variable") === sec);
   const fixedBudget = C.fixedBudgetTotal(S, ym), varBudget = C.variableBudget(S, ym);
   return `<h2 class="page">${ymLabel(ym)} 내역</h2>
   <div class="grid g4">${kpi("총 수입", sm.income, "", "t-mint")}${kpi("총 지출 (소비+저축성)", sm.consume + sm.saving, `저축 이체 ${won(sm.transferSaving)}원 별도`, "t-pink")}${kpi("차액", sm.income - sm.consume - sm.saving, "수입 − 지출", "t-sky")}${kpi("미지급", sm.unpaid, "이번 달 카드값 중 결제 전", "t-peach")}</div>
-  <div class="row" style="margin:16px 0 4px"><div class="seg">${[["all", "전체"], ["income", "수입"], ["expense", "지출"], ["transfer", "이체"]].map(([k, t]) => `<button class="${ui.ledgerTab === k ? "on" : ""}" data-act="ledgerTab" data-k="${k}">${t}</button>`).join("")}</div></div>
+  <div class="row" style="margin:16px 0 4px"><div class="seg">${[["all", "전체"], ["income", "수입"], ["expense", "지출"], ["transfer", "이체"]].map(([k, t]) => `<button class="${ui.ledgerTab === k ? "on" : ""}" data-act="ledgerTab" data-k="${k}">${t}</button>`).join("")}</div>
+    <span class="spacer"></span>
+    ${ownerFilter("ledOwner", who)}
+    <label class="sav-sort"><span class="muted">정렬</span><select data-ledsort="1" title="이 화면에서만 바뀌어요">${opt([["date-asc", "날짜 오름차순"], ["date-desc", "날짜 내림차순 (최근 먼저)"], ["amt-desc", "금액 큰 순"], ["amt-asc", "금액 작은 순"]], sort)}</select></label></div>
+  ${who || sort !== "date-asc" ? `<p class="muted" style="margin:4px 0 0">${who ? `<b>${esc(ownerKeys().find((o) => o.key === who)?.name || "")}</b> 내역만 보는 중이에요 (결제수단 주인 기준). 위 요약 카드는 전체 금액이에요. ` : ""}${!plainView ? "예산 잔액 칸은 '날짜 오름차순·모두'일 때만 보여요." : ""}</p>` : ""}
   ${ui.ledgerTab === "all" || ui.ledgerTab === "income" ? `
   <div class="grid g2" style="margin-top:10px">${incomeTable("고정수입", "fixed", inc("fixed"))}${incomeTable("부가수입", "extra", inc("extra"))}</div>` : ""}
   ${ui.ledgerTab === "all" || ui.ledgerTab === "expense" ? `
   ${expenseTable("저축성지출", "saving", exp("saving"))}
-  ${expenseTable("고정지출", "fixed", exp("fixed"), fixedBudget)}
-  ${expenseTable("변동지출", "variable", exp("variable"), varBudget)}` : ""}
+  ${expenseTable("고정지출", "fixed", exp("fixed"), fixedBudget, plainView)}
+  ${expenseTable("변동지출", "variable", exp("variable"), varBudget, plainView)}` : ""}
   ${ui.ledgerTab === "all" || ui.ledgerTab === "transfer" ? transferTable(list.filter((e) => e.type === "transfer")) : ""}`;
 }
 function incomeTable(title, sec, rows) {
@@ -312,16 +328,16 @@ function mEntries(rows, kind) {
     </div>`; }).join("")}</div>`;
 }
 const copyBtn = (e) => `<td style="width:1%"><button class="btn sm ghost" data-act="copyEntry" data-ym="${e.date.slice(0, 7)}" data-id="${e.id}" title="이 내용으로 새 기록 만들기">복사</button></td>`;
-function expenseTable(title, sec, rows, budget) {
+function expenseTable(title, sec, rows, budget, showRun = true) {
   const tot = rows.reduce((s, e) => s + C.consume(e), 0);
-  let run = budget || 0;
+  let run = budget || 0; const runCol = budget && showRun;
   return `<div class="card" style="margin-top:14px"><h3>${title} <span class="row">${budget ? `<span class="muted">예산 ${won(budget)} · 남음 <b class="${budget - tot < 0 ? "neg" : ""}">${won(budget - tot)}</b></span>` : ""}<b>${won(tot)}원</b><button class="btn sm" data-act="newEntry" data-type="expense" data-section="${sec}">+ 추가</button></span></h3>
-  ${mEntries(rows, "expense")}${rows.length ? `<div class="tbl-wrap only-pc"><table class="tbl"><thead><tr><th>날짜</th><th>구분(결제수단)</th><th>결제 계좌</th><th>대분류</th><th>소분류</th><th>내용</th><th class="num">결제금액</th><th class="num">할인</th><th class="num">미지급</th><th class="num">실지출</th>${budget ? `<th class="num">예산 잔액</th>` : ""}${sec === "saving" ? "<th>적립 계좌</th>" : ""}<th>비고</th><th></th></tr></thead><tbody>
+  ${mEntries(rows, "expense")}${rows.length ? `<div class="tbl-wrap only-pc"><table class="tbl"><thead><tr><th>날짜</th><th>구분(결제수단)</th><th>결제 계좌</th><th>대분류</th><th>소분류</th><th>내용</th><th class="num">결제금액</th><th class="num">할인</th><th class="num">미지급</th><th class="num">실지출</th>${runCol ? `<th class="num">예산 잔액</th>` : ""}${sec === "saving" ? "<th>적립 계좌</th>" : ""}<th>비고</th><th></th></tr></thead><tbody>
   ${rows.map((e) => { run -= C.consume(e); const m = meth(e.methodId);
     return `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${m ? esc(m.name) : "—"}</td><td>${accCell(e.accountId)}</td><td>${esc(e.major)}</td><td>${esc(e.minor)}</td><td>${esc(e.memo)}</td>
     <td class="num">${won(e.amount)}</td><td class="num">${e.discount ? won(e.discount) : ""}</td>
     <td class="num">${Number(e.unpaid) ? `<span class="c-peach">${won(e.unpaid)}</span> ${payBtn(e, ui.ym)}` : ""}</td>
-    <td class="num"><b>${won(C.consume(e))}</b></td>${budget ? `<td class="num ${run < 0 ? "neg" : ""}">${won(run)}</td>` : ""}${sec === "saving" ? `<td>${e.toId ? esc(accName(e.toId)) : '<span class="muted">—</span>'}</td>` : ""}<td class="muted">${esc(e.note)}</td>${copyBtn(e)}</tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">기록이 없어요</div>`}</div>`;
+    <td class="num"><b>${won(C.consume(e))}</b></td>${runCol ? `<td class="num ${run < 0 ? "neg" : ""}">${won(run)}</td>` : ""}${sec === "saving" ? `<td>${e.toId ? esc(accName(e.toId)) : '<span class="muted">—</span>'}</td>` : ""}<td class="muted">${esc(e.note)}</td>${copyBtn(e)}</tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">기록이 없어요</div>`}</div>`;
 }
 function transferTable(rows) {
   return `<div class="card" style="margin-top:14px"><h3>이체 (내 계좌끼리) <span class="row"><b>${won(rows.reduce((s, e) => s + Number(e.amount || 0), 0))}원</b><button class="btn sm" data-act="newEntry" data-type="transfer">+ 추가</button></span></h3>
@@ -366,26 +382,26 @@ function fixedBudgetTable(ym, b) {
     const act = Object.fromEntries(cols.map((c) => [c.key, sum(c.key, lines.map((l) => A.byLine[l.id])) + (un ? un[c.key] : 0)]));
     const actT = cols.reduce((t, c) => t + act[c.key], 0), budT = lines.reduce((t, l) => t + C.lineTotal(l), 0);
     cols.forEach((c) => { gBud[c.key] += sum(c.key, lines); gAct[c.key] += act[c.key]; });
-    return `<tr class="grp"><td>${esc(g.name)}</td><td></td>${cols.map((c) => `<td class="num">${won(sum(c.key, lines))}</td>`).join("")}<td class="num">${won(budT)}</td>
-      ${cols.map((c) => `<td class="num">${act[c.key] ? won(act[c.key]) : ""}</td>`).join("")}<td class="num">${won(actT)}</td>${diffCell(budT, actT)}<td></td></tr>
+    return `<tr class="grp"><td>${esc(g.name)}</td>${cols.map((c) => `<td class="num">${won(sum(c.key, lines))}</td>`).join("")}<td class="num">${won(budT)}</td>
+      ${cols.map((c) => `<td class="num">${act[c.key] ? won(act[c.key]) : ""}</td>`).join("")}<td class="num">${won(actT)}</td>${diffCell(budT, actT)}</tr>
     ${lines.map((l) => { const r = A.byLine[l.id];
-      return `<tr><td><input class="cell name" data-change="budgetCell" data-id="${l.id}" data-col="name" value="${esc(l.name)}"></td><td>${linkBtn(l, r)}</td>
+      return `<tr><td class="bname"><div class="bn"><input class="cell name" data-change="budgetCell" data-id="${l.id}" data-col="name" value="${esc(l.name)}"><button class="btn sm ghost del" data-act="delBudgetLine" data-id="${l.id}" aria-label="삭제" title="항목 삭제">✕</button></div>${linkBtn(l, r)}</td>
       ${cols.map((c) => `<td class="num"><input class="cell" inputmode="numeric" data-change="budgetCell" data-id="${l.id}" data-col="${c.key}" value="${l[c.key] ? won(l[c.key]) : ""}"></td>`).join("")}
       <td class="num">${won(C.lineTotal(l))}</td>
       ${r.linked ? cols.map((c) => `<td class="num c-lav">${r[c.key] ? won(r[c.key]) : ""}</td>`).join("")
         : cols.map((c) => `<td class="num"><input class="cell" inputmode="numeric" data-change="actualCell" data-id="${l.id}" data-col="${c.key}" value="${(l.actual || {})[c.key] ? won(l.actual[c.key]) : ""}" placeholder="—"></td>`).join("")}
-      <td class="num">${r.linked ? `<button class="btn sm ghost" data-act="lineEntries" data-id="${l.id}" title="연결된 내역 보기">${won(r.total)} (${r.entries.length}건)</button>` : won(r.total)}</td>
-      ${diffCell(C.lineTotal(l), r.total)}<td><button class="btn sm ghost" data-act="delBudgetLine" data-id="${l.id}" aria-label="삭제">✕</button></td></tr>`; }).join("")}
-    ${un && un.total ? `<tr class="click" data-act="lineEntries" data-g="${g.id}"><td colspan="2" class="muted">↳ 연결 안 된 지출 ${un.entries.length}건 (눌러서 보기)</td>${cols.map(() => "<td></td>").join("")}<td></td>${cols.map((c) => `<td class="num muted">${un[c.key] ? won(un[c.key]) : ""}</td>`).join("")}<td class="num muted">${won(un.total)}</td><td></td><td></td></tr>` : ""}`;
+      <td class="num">${r.linked ? `<button class="btn sm ghost tot" data-act="lineEntries" data-id="${l.id}" title="연결된 내역 보기">${won(r.total)}<small>${r.entries.length}건</small></button>` : won(r.total)}</td>
+      ${diffCell(C.lineTotal(l), r.total)}</tr>`; }).join("")}
+    ${un && un.total ? `<tr class="click" data-act="lineEntries" data-g="${g.id}"><td class="muted">↳ 연결 안 된 지출 ${un.entries.length}건 <span class="only-pc">(눌러서 보기)</span></td>${cols.map(() => "<td></td>").join("")}<td></td>${cols.map((c) => `<td class="num muted">${un[c.key] ? won(un[c.key]) : ""}</td>`).join("")}<td class="num muted">${won(un.total)}</td><td></td></tr>` : ""}`;
   }).join("");
   const tb = cols.reduce((t, c) => t + gBud[c.key], 0), ta = cols.reduce((t, c) => t + gAct[c.key], 0);
   return `<div class="card" style="margin-top:14px"><h3>고정 지출 예산표 <span class="row"><button class="btn sm" data-act="addBudgetLine">+ 항목 추가</button><button class="btn sm ghost" data-act="suggestLinks">연결 추천 채우기</button><button class="btn sm ghost" data-act="saveTemplate">이 예산을 기본값으로 저장</button></span></h3>
   <p class="muted" style="margin-top:-4px">🔗 연결: 항목에 소분류나 내용 키워드를 연결하면 이번 달 내역에서 실제 금액이 자동으로 채워져요 (보라색). 연결하지 않은 항목은 실제 칸에 직접 적으세요. 사람별 실제 금액은 결제수단의 주인 기준이에요.</p>
-  <div class="tbl-wrap"><table class="tbl bud" style="--bc:${cols.length + 1}"><thead>
-  <tr><th rowspan="2">항목</th><th rowspan="2">연결</th><th colspan="${cols.length + 1}" style="text-align:center;background:var(--bg)">예산</th><th colspan="${cols.length + 1}" data-short="실제" style="text-align:center;background:var(--lav)">이번 달 실제</th><th rowspan="2" class="num">차이<br><span class="muted" style="font-weight:400">(예산−실제)</span></th><th rowspan="2"></th></tr>
+  <div class="tbl-wrap"><table class="tbl bud" style="--bc:${cols.length + 1}"><colgroup><col class="c-name">${Array(cols.length * 2 + 3).fill("<col>").join("")}</colgroup><thead>
+  <tr><th rowspan="2">항목 · 연결</th><th colspan="${cols.length + 1}" style="text-align:center;background:var(--bg)">예산</th><th colspan="${cols.length + 1}" data-short="실제" style="text-align:center;background:var(--lav)">이번 달 실제</th><th rowspan="2" class="num" title="예산 − 실제">차이</th></tr>
   <tr>${cols.map((c) => `<th class="num">${esc(c.name)}</th>`).join("")}<th class="num">합계</th>${cols.map((c) => `<th class="num">${esc(c.name)}</th>`).join("")}<th class="num">합계</th></tr></thead>
   <tbody>${body}</tbody>
-  <tfoot><tr><td>합계</td><td></td>${cols.map((c) => `<td class="num">${won(gBud[c.key])}</td>`).join("")}<td class="num">${won(tb)}</td>${cols.map((c) => `<td class="num">${won(gAct[c.key])}</td>`).join("")}<td class="num">${won(ta)}</td>${diffCell(tb, ta)}<td></td></tr></tfoot></table></div></div>`;
+  <tfoot><tr><td>합계</td>${cols.map((c) => `<td class="num">${won(gBud[c.key])}</td>`).join("")}<td class="num">${won(tb)}</td>${cols.map((c) => `<td class="num">${won(gAct[c.key])}</td>`).join("")}<td class="num">${won(ta)}</td>${diffCell(tb, ta)}</tr></tfoot></table></div></div>`;
 }
 function saveLineField(id, field, value) { // 연결은 같은 이름의 항목 전체(모든 달)에 공통으로 저장
   if (field === "link") { const l = C.budgetLines(S, ui.ym).find((x) => x.id === id); if (!l) return; return store.setMaster(["budgetLinks", C.lineKey(l.name)], value); }
@@ -438,10 +454,13 @@ function assets() {
   const accs = C.accountsList(M());
   const balOf = Object.fromEntries(as.list.map((a) => [a.id, a.balance]));
   ui.sorts = ui.sorts || {};
-  const normal = sortAccounts(accs.filter((a) => a.kind !== "적금"), ui.sorts.acc, { balance: (a) => balOf[a.id] ?? 0, opening: (a) => Number(a.opening) || 0 });
+  const aw = ui.assetOwner || "", mine = (a) => !aw || ownerKeyOfName(a.owner) === aw;
+  const normal = sortAccounts(accs.filter((a) => a.kind !== "적금" && mine(a)), ui.sorts.acc, { balance: (a) => balOf[a.id] ?? 0, opening: (a) => Number(a.opening) || 0 });
   const savOf = (a) => C.savingsInfo(S, a);
-  const savings = sortAccounts(accs.filter((a) => a.kind === "적금"), ui.sorts.sav, { balance: (a) => savOf(a).balance, end: (a) => (a.savings || {}).end || "9999", monthly: (a) => Number((a.savings || {}).monthly) || 0 });
-  return `<h2 class="page">계좌별 잔액</h2>
+  const savings = sortAccounts(accs.filter((a) => a.kind === "적금" && mine(a)), ui.sorts.sav, { balance: (a) => savOf(a).balance, end: (a) => (a.savings || {}).end || "9999", monthly: (a) => Number((a.savings || {}).monthly) || 0 });
+  const awName = aw ? (ownerKeys().find((o) => o.key === aw) || {}).name : "";
+  return `<h2 class="page">계좌별 잔액 <span class="spacer"></span>${ownerFilter("assetOwner", aw)}</h2>
+  ${aw ? `<p class="muted" style="margin:-4px 0 10px"><b>${esc(awName)}</b> 계좌·적금만 보는 중이에요. 위 요약 카드는 우리 집 전체 금액이에요.</p>` : ""}
   <div class="grid g4">${kpi("사용 가능한 현금", as.cash, "입출금 합계", "t-sky")}${kpi("적금·예금", as.savings, "", "t-lav")}${kpi("투자", as.invest, "", "t-peach")}${kpi("합계", as.total, owners().map((o) => `${o} ${won(as.byOwner[o] || 0)}`).join(" · ") + (as.other ? ` · 기타 자산 ${won(as.other)} 별도` : ""), "t-mint")}</div>
   <div class="card" style="margin-top:14px"><h3>입출금·투자·기타 자산 계좌 <button class="btn sm" data-act="editAccount" data-new="1">+ 계좌 추가</button></h3>
   <div class="mlist only-m"><div class="sav-sort" style="margin:0 0 6px"><span class="muted">정렬</span><select data-sortsel="acc" title="나만 보기, 저장 안 됨">${opt([["", "기본 (구분 › 종류 › 은행)"], ["owner", "구분"], ["kind", "종류"], ["bank", "은행"], ["name", "계좌명"], ["balance:desc", "잔액 많은 순"], ["balance", "잔액 적은 순"]], ui.sorts.acc ? ui.sorts.acc.key + (ui.sorts.acc.dir === "desc" ? ":desc" : "") : "")}</select></div>
@@ -452,7 +471,7 @@ function assets() {
   </tbody></table></div><p class="muted">잔액 = 기초잔액 + 입금 − 출금(실지출) ± 이체. 기초잔액은 '기준월' 1일 시점의 실제 통장 잔액을 넣어주세요.<br>보증금·빌려준 돈처럼 돌려받을 돈은 종류를 '기타 자산'으로 만들어 두세요. 맡길 때와 돌려받을 때 모두 <b>이체</b>로 기록하면 수입·지출로 잡히지 않고, 현금성 자산 합계에서도 빠져요.</p></div>
   <h2 class="page">적금·예금 <button class="btn sm" data-act="editAccount" data-new="1" data-kind="적금">+ 적금 추가</button>
   <span class="sav-sort"><span class="muted">정렬</span><select data-sortsel="sav" title="나만 보기, 저장 안 됨">${opt([["", "기본 (구분 › 은행)"], ["owner", "구분"], ["bank", "은행"], ["name", "이름"], ["balance:desc", "잔액 많은 순"], ["monthly:desc", "월 납입액 많은 순"], ["end", "만기일 빠른 순"]], ui.sorts.sav ? ui.sorts.sav.key + (ui.sorts.sav.dir === "desc" ? ":desc" : "") : "")}</select></span></h2>
-  <div class="grid g3">${savings.map(savingCard).join("")}</div>`;
+  <div class="grid g3">${savings.map(savingCard).join("") || `<div class="empty card">보여줄 적금이 없어요</div>`}</div>`;
 }
 function savingCard(a) {
   const i = C.savingsInfo(S, a), sv = a.savings || {};
@@ -582,6 +601,8 @@ function settings() {
   const m = M(), g = m.goals || {}, t = m.tax || {};
   const accOpts = [["", "(없음)"], ...C.accountsList(m).filter((a) => a.kind !== "적금").map((a) => [a.id, a.name])];
   return `<h2 class="page">설정</h2>
+  <div class="card acct"><div class="acct-who"><b>${esc(user.displayName || "")}</b><span class="muted">${esc(user.email || "")}</span></div>
+    <span class="spacer"></span><button class="btn" data-act="openColors">🎨 색상 설정</button>${isDemo ? `<button class="btn ghost" data-act="resetDemo">데모 초기화</button>` : `<button class="btn ghost" data-act="logout">로그아웃</button>`}</div>
   <details class="set" ${setOpen("members")}><summary>가구원과 목표</summary>
     <div class="form">${m.members.map((x, i) => `<div class="field"><label>가구원 ${i + 1} 이름</label><input data-change="memberName" data-i="${i}" value="${esc(x.name)}"></div>`).join("")}
     <div class="field"><label>월 목표 저축액</label><input inputmode="numeric" data-change="goalNum" data-k="monthlySaving" value="${won(g.monthlySaving)}"></div>
@@ -1013,6 +1034,8 @@ document.addEventListener("click", async (ev) => {
     case "sortBy": { const cur = ui.sorts[d.t]; ui.sorts[d.t] = cur && cur.key === d.k ? (cur.dir === "asc" ? { key: d.k, dir: "desc" } : null) : { key: d.k, dir: "asc" }; return render(); }
     case "sortReset": ui.sorts[d.t] = null; return render();
     case "yearTab": ui.yearTab = d.k; return render();
+    case "ledOwner": ui.ledOwner = d.k; return render();
+    case "assetOwner": ui.assetOwner = d.k; return render();
     case "openUnpaid": return unpaidModal();
     case "history": return historyModal(d.id);
     case "closeSav": return closeSavingsModal(d.id);
@@ -1165,6 +1188,7 @@ document.addEventListener("change", async (ev) => {
     if (el.dataset.mchange === "amount") { const m = meth(modal.e.methodId); if (m && m.type === "credit" && modal.isNew) modal.e.unpaid = Math.max(0, (modal.e.amount || 0) - (modal.e.discount || 0)); }
     redrawing = true; try { drawEntryModal(); } finally { redrawing = false; } return;
   }
+  if (el.dataset.ledsort) { ui.ledSort = el.value; return render(); }
   if (el.dataset.yearsel) { try { localStorage.setItem(YEARS_KEY, el.value); } catch (e) { /* 저장 불가 */ } return render(); }
   if (el.dataset.sortsel) { const [key, dir] = el.value.split(":"); ui.sorts[el.dataset.sortsel] = key ? { key, dir: dir || "asc" } : null; return render(); }
   const k = el.dataset.change; if (!k) return;
