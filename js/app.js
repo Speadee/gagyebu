@@ -41,12 +41,44 @@ const accCell = (id) => (acc(id) ? esc(acc(id).name) : `<span class="chip gray">
 const meth = (id) => (M().methods || {})[id];
 const ownerCls = (o) => { const i = M().members.findIndex((m) => m.name === o); return o === "공용" ? "공용" : i >= 0 ? "m" + i : "gray"; };
 const ownerKeys = () => [{ key: "common", name: "공용", cls: "공용" }, ...M().members.map((m, i) => ({ key: m.id, name: m.name, cls: "m" + i }))];
-function ownerColor(key, i) { const c = (M().ownerColors || {})[key]; return OWNER_PALETTE[c] ? c : DEFAULT_OWNER_COLORS[i]; }
+// 색 설정: 팔레트 이름("mint") 또는 직접 고른 색("#AABBCC")
+const isHex = (c) => /^#[0-9a-f]{6}$/i.test(c || "");
+function ownerColor(key, i) { const c = (M().ownerColors || {})[key]; return OWNER_PALETTE[c] || isHex(c) ? c : DEFAULT_OWNER_COLORS[i]; }
+function payColor(key, i) { const c = (M().payColors || {})[key]; return OWNER_PALETTE[c] || isHex(c) ? c : ""; } // ""면 구분 색과 같음
+function darkOf(hex) { // 배경색에 어울리는 진한 글자색
+  let [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b); let h = 0, sat = 0; const l = (mx + mn) / 2;
+  if (mx !== mn) { const d = mx - mn; sat = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h /= 6; }
+  return `hsl(${Math.round(h * 360)} ${Math.round(Math.min(0.6, Math.max(0.3, sat)) * 100)}% 33%)`;
+}
+const colorPair = (c) => (isHex(c) ? [c, darkOf(c)] : OWNER_PALETTE[c].slice(1));
+const THEME_COLORS = [ // [변수, 이름, 쓰이는 곳]
+  ["bg", "바탕", "화면 전체 배경"], ["card", "카드", "카드·창 배경"], ["line", "선", "표 줄·테두리"],
+  ["ink", "글자", "기본 글자·진한 버튼"], ["sub", "보조 글자", "흐린 설명 글자"],
+  ["lav", "라벤더 (배경)", "기본 버튼·선택 표시"], ["lav-d", "라벤더 (글자)", "기본 버튼 글자"],
+  ["pink", "분홍 (배경)", "삭제 버튼·알림"], ["pink-d", "분홍 (글자)", "지출(−)·오류 글자"],
+  ["mint", "민트 (배경)", "무지출일"], ["mint-d", "민트 (글자)", "수입(+) 글자"],
+  ["sky", "하늘 (배경)", "안내 상자"], ["sky-d", "하늘 (글자)", "안내 글자"],
+  ["peach", "살구 (배경)", "주의 상자·지출일"], ["peach-d", "살구 (글자)", "미지급 금액"],
+  ["lemon", "레몬 (배경)", "데모 안내 띠"], ["lemon-d", "레몬 (글자)", "데모 안내 글자"],
+];
+const THEME_DEFAULTS = { bg: "#F7F4FB", card: "#FFFFFF", line: "#ECE8F3", ink: "#36344A", sub: "#7C7A90", lav: "#E6DDF7", "lav-d": "#7A62B8", pink: "#FCE1EA", "pink-d": "#B4506F",
+  mint: "#DDF3E6", "mint-d": "#2F8257", sky: "#DDEEFC", "sky-d": "#3F78AE", peach: "#FFE9D6", "peach-d": "#B0652A", lemon: "#FFF6CC", "lemon-d": "#8A6D0B" };
+const themeColor = (v) => { const c = (M().themeColors || {})[v]; return isHex(c) ? c : THEME_DEFAULTS[v]; };
+const chartColors = () => { const c = M().chartColors || []; return PASTEL.map((d, i) => (isHex(c[i]) ? c[i] : d)); };
 function applyOwnerColors() {
   if (!S || !S.master) return;
   const root = document.documentElement.style;
-  ownerKeys().forEach((o, i) => { const [, bg, fg] = OWNER_PALETTE[ownerColor(o.key, i)]; root.setProperty(`--own-${o.cls}-bg`, bg); root.setProperty(`--own-${o.cls}-fg`, fg); });
+  ownerKeys().forEach((o, i) => {
+    const [bg, fg] = colorPair(ownerColor(o.key, i)); root.setProperty(`--own-${o.cls}-bg`, bg); root.setProperty(`--own-${o.cls}-fg`, fg);
+    const pc = payColor(o.key, i), [pb, pf] = pc ? colorPair(pc) : [bg, fg]; root.setProperty(`--pay-${o.cls}-bg`, pb); root.setProperty(`--pay-${o.cls}-fg`, pf);
+  });
+  const tc = M().themeColors || {};
+  for (const [v] of THEME_COLORS) { if (isHex(tc[v])) root.setProperty(`--${v}`, tc[v]); else root.removeProperty(`--${v}`); }
 }
+const ownerOfEntry = (e) => { const k = C.entryOwnerKey(M(), e); return ownerKeys().find((o) => o.key === k) || ownerKeys()[0]; };
+const payBtn = (e, ym) => `<button class="btn sm pay ${ownerOfEntry(e).cls}" data-act="clearUnpaid" data-ym="${ym}" data-id="${e.id}" title="${esc(ownerOfEntry(e).name)} · 결제 완료 → 계좌에서 빠짐">결제완료</button>`;
 // 계좌 이름 앞의 "(이름)" 접두어 — 구분을 고르면 자동으로 붙음
 const stripOwner = (name) => { const m = /^\((.+?)\)\s*/.exec(name || ""); return m && owners().includes(m[1]) ? name.slice(m[0].length) : (name || ""); };
 const withOwner = (owner, base) => (owner && owner !== "공용" ? `(${owner})` : "") + String(base || "").trim();
@@ -202,10 +234,10 @@ function donut(byMajor) {
     const p = (ang, rad) => `${cx + rad * Math.cos(ang)},${cy + rad * Math.sin(ang)}`;
     const d = items.length === 1 ? `M${cx - R},${cy}a${R},${R} 0 1,0 ${R * 2},0a${R},${R} 0 1,0 -${R * 2},0M${cx - r},${cy}a${r},${r} 0 1,1 ${r * 2},0a${r},${r} 0 1,1 -${r * 2},0`
       : `M${p(a0, R)}A${R},${R} 0 ${large} 1 ${p(a1, R)}L${p(a1, r)}A${r},${r} 0 ${large} 0 ${p(a0, r)}Z`;
-    a0 = a1; return `<path d="${d}" fill="${PASTEL[i % PASTEL.length]}" fill-rule="evenodd"><title>${esc(k)} ${won(v)}원</title></path>`;
+    a0 = a1; return `<path d="${d}" fill="${chartColors()[i % PASTEL.length]}" fill-rule="evenodd"><title>${esc(k)} ${won(v)}원</title></path>`;
   }).join("");
   return `<div class="row" style="gap:20px;align-items:center"><svg width="180" height="180" viewBox="0 0 180 180" role="img" aria-label="분류별 소비 비율">${paths}<text x="90" y="86" text-anchor="middle" font-size="11" fill="#7C7A90">합계</text><text x="90" y="104" text-anchor="middle" font-size="14" font-weight="700" fill="#36344A">${won(total)}</text></svg>
-  <div class="legend" style="flex:1;min-width:160px">${items.map(([k, v], i) => `<div class="row"><span><i style="background:${PASTEL[i % PASTEL.length]}"></i>${esc(k)}</span><span class="spacer"></span><b>${won(v)}</b><span class="muted" style="width:44px;text-align:right">${pct(v / total)}</span></div>`).join("")}</div></div>`;
+  <div class="legend" style="flex:1;min-width:160px">${items.map(([k, v], i) => `<div class="row"><span><i style="background:${chartColors()[i % PASTEL.length]}"></i>${esc(k)}</span><span class="spacer"></span><b>${won(v)}</b><span class="muted" style="width:44px;text-align:right">${pct(v / total)}</span></div>`).join("")}</div></div>`;
 }
 function calendarView(cal) {
   const today = C.todayStr();
@@ -250,7 +282,7 @@ function expenseTable(title, sec, rows, budget) {
   ${rows.map((e) => { run -= C.consume(e); const m = meth(e.methodId);
     return `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${m ? esc(m.name) : "—"}</td><td>${accCell(e.accountId)}</td><td>${esc(e.major)}</td><td>${esc(e.minor)}</td><td>${esc(e.memo)}</td>
     <td class="num">${won(e.amount)}</td><td class="num">${e.discount ? won(e.discount) : ""}</td>
-    <td class="num">${Number(e.unpaid) ? `<span class="c-peach">${won(e.unpaid)}</span> <button class="btn sm" data-act="clearUnpaid" data-ym="${ui.ym}" data-id="${e.id}" title="결제 완료 → 계좌에서 빠짐">결제완료</button>` : ""}</td>
+    <td class="num">${Number(e.unpaid) ? `<span class="c-peach">${won(e.unpaid)}</span> ${payBtn(e, ui.ym)}` : ""}</td>
     <td class="num"><b>${won(C.consume(e))}</b></td>${budget ? `<td class="num ${run < 0 ? "neg" : ""}">${won(run)}</td>` : ""}${sec === "saving" ? `<td>${e.toId ? esc(accName(e.toId)) : '<span class="muted">—</span>'}</td>` : ""}<td class="muted">${esc(e.note)}</td>${copyBtn(e)}</tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">기록이 없어요</div>`}</div>`;
 }
 function transferTable(rows) {
@@ -707,13 +739,28 @@ function importModal() {
 }
 function colorModal() {
   ui.colorOpen = true;
-  const owners = ownerKeys();
-  openModal(`<h3>구분 색상 <button class="btn sm ghost" data-act="close">닫기</button></h3>
-  <p class="muted">공용·${owners.slice(1).map((o) => esc(o.name)).join("·")}을 구분하는 색이에요. 바꾸면 두 사람 화면에 함께 적용돼요.</p>
-  ${owners.map((o, i) => { const cur = ownerColor(o.key, i);
-    return `<div class="color-row"><div class="color-head"><span class="chip ${o.cls}">${esc(o.name)}</span><span class="muted">${OWNER_PALETTE[cur][0]}</span></div>
-    <div class="swatches">${Object.entries(OWNER_PALETTE).map(([k, [label, bg, fg]]) => `<button class="swatch ${k === cur ? "on" : ""}" style="background:${bg};color:${fg}" data-act="pickColor" data-owner="${o.key}" data-k="${k}" title="${label}" aria-label="${esc(o.name)} ${label}">${k === cur ? "✓" : ""}</button>`).join("")}</div></div>`; }).join("")}
-  <div class="actions"><button class="btn ghost" data-act="resetColors">기본 색으로</button></div>`);
+  const owners = ownerKeys(), tab = ui.colorTab || "owner";
+  const swatchRow = (act, o, cur, withSame) => `<div class="swatches">${withSame ? `<button class="swatch same ${!cur ? "on" : ""}" data-act="${act}" data-owner="${o.key}" data-k="" title="구분 색과 같게">=</button>` : ""}
+    ${Object.entries(OWNER_PALETTE).map(([k, [label, bg, fg]]) => `<button class="swatch ${k === cur ? "on" : ""}" style="background:${bg};color:${fg}" data-act="${act}" data-owner="${o.key}" data-k="${k}" title="${label}" aria-label="${esc(o.name)} ${label}">${k === cur ? "✓" : ""}</button>`).join("")}
+    <label class="swatch custom ${isHex(cur) ? "on" : ""}" title="직접 고르기" style="${isHex(cur) ? `background:${cur}` : ""}">${isHex(cur) ? "✓" : "＋"}<input type="color" data-change="${act === "pickColor" ? "ownerHex" : "payHex"}" data-owner="${o.key}" value="${isHex(cur) ? cur : "#cccccc"}"></label></div>`;
+  let body = "";
+  if (tab === "owner") body = `<p class="muted">공용·${owners.slice(1).map((o) => esc(o.name)).join("·")}을 구분하는 색이에요. 이름표 색에 쓰여요.</p>
+    ${owners.map((o, i) => { const cur = ownerColor(o.key, i);
+      return `<div class="color-row"><div class="color-head"><span class="chip ${o.cls}">${esc(o.name)}</span><span class="muted">${OWNER_PALETTE[cur] ? OWNER_PALETTE[cur][0] : "직접 고른 색"}</span></div>${swatchRow("pickColor", o, cur, false)}</div>`; }).join("")}
+    <div class="actions"><button class="btn ghost" data-act="resetColors">기본 색으로</button></div>`;
+  else if (tab === "pay") body = `<p class="muted">미지급 '결제완료' 버튼 색이에요. 기록의 결제수단(없으면 계좌) 주인에 따라 색이 달라져요. '='를 고르면 구분 색과 같아요.</p>
+    ${owners.map((o, i) => { const cur = payColor(o.key, i);
+      return `<div class="color-row"><div class="color-head"><span class="btn sm pay ${o.cls}">결제완료</span><b>${esc(o.name)}</b><span class="muted">${!cur ? "구분 색과 같음" : OWNER_PALETTE[cur] ? OWNER_PALETTE[cur][0] : "직접 고른 색"}</span></div>${swatchRow("pickPay", o, cur, true)}</div>`; }).join("")}
+    <div class="actions"><button class="btn ghost" data-act="resetPay">구분 색과 같게</button></div>`;
+  else if (tab === "theme") body = `<p class="muted">화면 전체에 쓰이는 색이에요. 색 칸을 눌러 바꿔요.</p>
+    <div class="theme-grid">${THEME_COLORS.map(([v, name, use]) => `<label class="theme-item"><input type="color" data-change="themeColor" data-var="${v}" value="${themeColor(v)}"><span><b>${name}</b><span class="muted">${use}</span></span></label>`).join("")}</div>
+    <div class="actions"><button class="btn ghost" data-act="resetTheme">기본 색으로</button></div>`;
+  else body = `<p class="muted">대시보드·리포트 원형 차트의 조각 색이에요. 순서대로 쓰여요.</p>
+    <div class="chart-cols">${chartColors().map((c, i) => `<label class="theme-item mini"><input type="color" data-change="chartColor" data-i="${i}" value="${c}"><span class="muted">${i + 1}</span></label>`).join("")}</div>
+    <div class="actions"><button class="btn ghost" data-act="resetChart">기본 색으로</button></div>`;
+  openModal(`<h3>색상 설정 <button class="btn sm ghost" data-act="close">닫기</button></h3>
+  <div class="seg">${[["owner", "구분 색"], ["pay", "결제완료 버튼"], ["theme", "화면 색"], ["chart", "차트 색"]].map(([k, t]) => `<button class="${k === tab ? "on" : ""}" data-act="colorTab" data-k="${k}">${t}</button>`).join("")}</div>
+  <p class="muted" style="font-size:12px">바꾸면 두 사람 화면에 함께 적용돼요.</p>${body}`);
 }
 function closeSavingsModal(id) {
   const a = { id, ...acc(id) }, i = C.savingsInfo(S, a), sv = a.savings || {};
@@ -746,12 +793,15 @@ function historyModal(id) {
 function unpaidModal() {
   ui.unpaidOpen = true;
   const list = C.unpaidList(S);
-  const by = {};
-  for (const e of list) (by[e.methodId] = by[e.methodId] || []).push(e);
+  const sum = (es) => es.reduce((t, e) => t + Number(e.unpaid), 0);
+  const people = ownerKeys().map((o) => ({ ...o, es: list.filter((e) => ownerOfEntry(e).key === o.key) })).filter((o) => o.es.length);
+  const methodBlock = (es) => { const by = {}; for (const e of es) (by[e.methodId] = by[e.methodId] || []).push(e);
+    return Object.entries(by).map(([mid, ms]) => `<div class="unpaid-m"><div class="row"><b>${esc(meth(mid) ? meth(mid).name : "미지정")}</b><span class="spacer"></span><span>${won(sum(ms))}원</span>${ms.length > 1 ? `<button class="btn sm ghost" data-act="clearMethod" data-id="${mid}" data-all="1">이 카드 모두</button>` : ""}</div>
+    <table class="tbl"><tbody>${ms.map((e) => `<tr><td>${esc(e.date)}</td><td>${esc(e.memo || e.minor)}</td><td class="muted">${esc(accName(e.accountId))}</td><td class="num">${won(e.unpaid)}</td><td>${payBtn(e, e.date.slice(0, 7))}</td></tr>`).join("")}</tbody></table></div>`).join(""); };
   openModal(`<h3>미지급 목록 <button class="btn sm ghost" data-act="close">닫기</button></h3>
-  <p class="muted">카드값이 실제로 빠져나가면 '결제완료'를 눌러주세요. 그때 결제 계좌 잔액에서 빠져요.</p>
-  ${Object.entries(by).map(([mid, es]) => `<div class="card" style="box-shadow:none;border:1px solid var(--line);margin-bottom:10px"><h3>${esc(meth(mid) ? meth(mid).name : "미지정")} <span class="row"><b>${won(es.reduce((s, e) => s + Number(e.unpaid), 0))}원</b><button class="btn sm" data-act="clearMethod" data-id="${mid}" data-all="1">모두 결제완료</button></span></h3>
-  <table class="tbl"><tbody>${es.map((e) => `<tr><td>${esc(e.date)}</td><td>${esc(e.memo || e.minor)}</td><td class="muted">${esc(accName(e.accountId))}</td><td class="num">${won(e.unpaid)}</td><td><button class="btn sm" data-act="clearUnpaid" data-ym="${e.date.slice(0, 7)}" data-id="${e.id}">결제완료</button></td></tr>`).join("")}</tbody></table></div>`).join("") || `<div class="empty">미지급이 없어요 🎉</div>`}`, true);
+  <p class="muted">카드값이 실제로 빠져나가면 '결제완료'를 눌러주세요. 그때 결제 계좌 잔액에서 빠져요. 사람별로 한 번에 처리할 수도 있어요.</p>
+  ${people.map((o) => `<div class="card unpaid-p" style="box-shadow:none;border:1px solid var(--line);margin-bottom:10px"><h3><span class="chip ${o.cls}">${esc(o.name)}</span> <span class="row"><b>${won(sum(o.es))}원 · ${o.es.length}건</b><button class="btn sm pay ${o.cls}" data-act="clearOwner" data-owner="${o.key}">${esc(o.name)} 모두 결제완료</button></span></h3>
+  ${methodBlock(o.es)}</div>`).join("") || `<div class="empty">미지급이 없어요 🎉</div>`}`, true);
 }
 
 // ───────────────────────── 이벤트 ─────────────────────────
@@ -781,18 +831,18 @@ store.setMaster = (path, value) => { const old = clone(getPath(S.master, path));
 store.replaceMaster = (obj) => { if (S.master) { const old = clone(S.master); record(() => raw.replaceMaster(old)); } return raw.replaceMaster(obj); };
 store.importMonth = (ym, entries) => { const olds = Object.keys(entries).map((id) => [id, clone(getPath(S.months, [ym, "entries", id]))]);
   record(async () => { for (const [id, o] of olds) await (o ? raw.saveEntry(o, null) : raw.deleteEntry(ym, id)); }); return raw.importMonth(ym, entries); };
-const ACT_LABELS = { delEntry: "기록 삭제", clearUnpaid: "결제완료", clearMethod: "결제완료", delAccount: "계좌 삭제", copyPrevBudget: "지난달 예산 복사", addBudgetLine: "예산 항목 추가",
+const ACT_LABELS = { delEntry: "기록 삭제", clearUnpaid: "결제완료", clearMethod: "결제완료", clearOwner: "사람별 결제완료", pickPay: "색상 변경", resetPay: "색상 초기화", resetTheme: "색상 초기화", resetChart: "색상 초기화", delAccount: "계좌 삭제", copyPrevBudget: "지난달 예산 복사", addBudgetLine: "예산 항목 추가",
   delBudgetLine: "예산 항목 삭제", saveTemplate: "기본 예산 저장", addMethod: "결제수단 추가", delMethod: "결제수단 삭제", delMethods: "결제수단 삭제", offMethods: "결제수단 사용 안 함",
   addCat: "분류 추가", delCat: "분류 삭제", addGrp: "예산 그룹 추가", delGrp: "예산 그룹 삭제", pickColor: "색상 변경", resetColors: "색상 초기화", doImport: "엑셀 가져오기",
   saveLink: "예산 연결", clearLink: "예산 연결 해제", suggestLinks: "연결 추천 채우기" };
 const FORM_LABELS = { entry: "기록 저장", account: "계좌 저장", closeSav: "만기·해지 처리" };
 function beginAction(ev) {
   if (undo.busy) return;
-  const f = ev.type === "submit" ? ev.target : null, a = !f && ev.target.closest && ev.target.closest("[data-act]");
+  const f = ev.type === "submit" ? ev.target : null, a = ev.type === "click" && ev.target.closest && ev.target.closest("[data-act]");
   const c = !f && ev.type === "change" && ev.target.dataset && ev.target.dataset.change;
   if (a && a.dataset.act === "undo") return;
-  const label = f ? FORM_LABELS[f.dataset.form] : a ? ACT_LABELS[a.dataset.act] : c ? (c === "note" ? "메모 수정" : c.startsWith("budget") || c === "actualCell" || c === "varBudget" || c === "groupBudget" ? "예산 수정" : c === "importSeed" ? "초기 데이터 불러오기" : "설정 변경") : null;
-  if (label || f || c || a) undo.pending = { label: label || "변경", ops: null };
+  const label = f ? FORM_LABELS[f.dataset.form] : a ? ACT_LABELS[a.dataset.act] : c ? (c === "note" ? "메모 수정" : c.startsWith("budget") || c === "actualCell" || c === "varBudget" || c === "groupBudget" ? "예산 수정" : c === "importSeed" ? "초기 데이터 불러오기" : /Hex$|Color$/.test(c) ? "색상 변경" : "설정 변경") : null;
+  undo.pending = { label: label || "변경", ops: null };
 }
 ["click", "change", "submit"].forEach((t) => document.addEventListener(t, beginAction, true));
 async function doUndo() {
@@ -841,6 +891,14 @@ document.addEventListener("click", async (ev) => {
       for (const e of targets) await store.saveEntry({ ...e, unpaid: 0 }, e.date.slice(0, 7));
       toast("결제완료 처리했어요"); return;
     }
+    case "clearOwner": {
+      const o = ownerKeys().find((x) => x.key === d.owner);
+      const targets = C.unpaidList(S).filter((e) => ownerOfEntry(e).key === d.owner);
+      if (!o || !targets.length) return;
+      if (!confirm(`${o.name}의 미지급 ${targets.length}건, ${won(targets.reduce((t, e) => t + Number(e.unpaid), 0))}원을 모두 결제완료 처리할까요?`)) return;
+      for (const e of targets) await store.saveEntry({ ...e, unpaid: 0 }, e.date.slice(0, 7));
+      toast(`${o.name} 결제완료 처리했어요`); return;
+    }
     case "openUnpaid": return unpaidModal();
     case "history": return historyModal(d.id);
     case "closeSav": return closeSavingsModal(d.id);
@@ -876,6 +934,11 @@ document.addEventListener("click", async (ev) => {
       return;
     }
     case "pickColor": return run(store.setMaster(["ownerColors", d.owner], d.k));
+    case "pickPay": return run(store.setMaster(["payColors", d.owner], d.k || undefined));
+    case "colorTab": ui.colorTab = d.k; return colorModal();
+    case "resetPay": if (!confirm("결제완료 버튼 색을 모두 구분 색과 같게 되돌릴까요?")) return; return run(store.setMaster(["payColors"], {}), "되돌렸어요");
+    case "resetTheme": if (!confirm("화면 색을 모두 기본 색으로 되돌릴까요?")) return; return run(store.setMaster(["themeColors"], {}), "기본 색으로 되돌렸어요");
+    case "resetChart": if (!confirm("차트 색을 모두 기본 색으로 되돌릴까요?")) return; return run(store.setMaster(["chartColors"], []), "기본 색으로 되돌렸어요");
     case "resetColors": if (!confirm("지정한 색을 모두 지우고 기본 색으로 되돌릴까요?")) return; return run(store.setMaster(["ownerColors"], {}), "기본 색으로 되돌렸어요");
     case "payDeposit": {
       const a = acc(d.id), sv = a.savings || {};
@@ -991,6 +1054,10 @@ document.addEventListener("change", async (ev) => {
   const d = el.dataset, m = M();
   const list = (v) => v.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
   switch (k) {
+    case "ownerHex": return run(store.setMaster(["ownerColors", el.dataset.owner], el.value.toUpperCase()));
+    case "payHex": return run(store.setMaster(["payColors", el.dataset.owner], el.value.toUpperCase()));
+    case "themeColor": return run(store.setMaster(["themeColors", el.dataset.var], el.value.toUpperCase()));
+    case "chartColor": { const c = chartColors(); c[Number(el.dataset.i)] = el.value.toUpperCase(); return run(store.setMaster(["chartColors"], c)); }
     case "note": return run(store.setMonth(ui.ym, ["notes", d.key], el.value), "저장했어요");
     case "budgetCell": {
       const lines = ensureMonthLines(); const l = lines[d.id]; if (!l) return;
