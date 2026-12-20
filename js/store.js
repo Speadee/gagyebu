@@ -51,6 +51,7 @@ async function firebaseImpl() {
 
   return {
     async start(onState, onAuth) {
+      A.getRedirectResult(auth).catch(() => {});
       A.onAuthStateChanged(auth, (u) => {
         unsub.forEach((f) => f()); unsub = [];
         onAuth(u);
@@ -68,7 +69,15 @@ async function firebaseImpl() {
         }, err));
       });
     },
-    login: () => A.signInWithPopup(auth, new A.GoogleAuthProvider()),
+    async login() { // 팝업이 막히는 환경(일부 홈 화면 앱)에서는 페이지 이동 방식으로 다시 시도
+      const provider = new A.GoogleAuthProvider();
+      try { return await A.signInWithPopup(auth, provider); }
+      catch (e) {
+        if (["auth/popup-blocked", "auth/operation-not-supported-in-this-environment", "auth/web-storage-unsupported"].includes(e.code)) return A.signInWithRedirect(auth, provider);
+        if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") return;
+        throw e;
+      }
+    },
     logout: () => A.signOut(auth),
     async saveEntry(entry, prevYm) {
       const ym = entry.date.slice(0, 7);

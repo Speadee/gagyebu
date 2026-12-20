@@ -22,6 +22,8 @@ const OWNER_PALETTE = {
   lav: ["라벤더", "#E6DDF7", "#6B53A8"], peach: ["살구", "#FFE9D6", "#B0652A"], lemon: ["레몬", "#FFF3C4", "#8A6D0B"],
   coral: ["코랄", "#FFDCD6", "#B5483A"], sage: ["세이지", "#E4EDDC", "#4E6B3A"], lilac: ["라일락", "#F1DDF5", "#8A4C9B"], gray: ["그레이", "#ECEAF1", "#5E5C70"],
 };
+const NAV_ICONS = { dashboard: "🏠", ledger: "📒", budget: "🎯", assets: "🏦", cards: "💳", yearly: "📊", settings: "⚙️" };
+const NAV_SHORT = { dashboard: "홈", ledger: "내역", budget: "예산", assets: "계좌", cards: "카드", yearly: "연간", settings: "설정" };
 const DEFAULT_OWNER_COLORS = ["mint", "pink", "sky"]; // 공용, 가구원1, 가구원2
 const PASTEL = ["#C9B6EF", "#F7B9CC", "#A9D3F5", "#A8E0BF", "#FFCFA3", "#FBE38E", "#D9C7F2", "#F9CFDA", "#BEE1F7", "#C5EBD3", "#FFDDBE", "#E8E2F1", "#F4D6B9", "#CFE3C1", "#E7C9E9"];
 
@@ -98,10 +100,27 @@ store.start((state, err) => {
 }, (u) => { user = u; render(); }, demoSeed);
 
 // ───────────────────────── 렌더 ─────────────────────────
+// 휴대폰에서 표를 카드로 보이게: 머리글 글자를 각 칸의 data-label로 복사
+function labelTables(root = document) {
+  root.querySelectorAll("table.tbl").forEach((t) => {
+    if (!t.tHead || !t.tHead.rows.length) { t.classList.add("rl"); return; }
+    const grid = []; // 여러 줄 머리글(rowspan·colspan)도 칸 위치대로 펼침
+    [...t.tHead.rows].forEach((tr, r) => { grid[r] = grid[r] || []; let c = 0;
+      for (const th of tr.cells) { while (grid[r][c] !== undefined) c++;
+        const txt = (th.dataset.short || th.textContent).replace(/[▲▼]/g, "").replace(/\s*\(.*\)\s*$/, "").trim();
+        for (let dr = 0; dr < (th.rowSpan || 1); dr++) for (let dc = 0; dc < (th.colSpan || 1); dc++) { grid[r + dr] = grid[r + dr] || []; grid[r + dr][c + dc] = dr === 0 ? txt : null; }
+        c += th.colSpan || 1; } });
+    const labels = []; for (let c = 0; c < (grid[0] || []).length; c++) labels.push([...new Set(grid.map((row) => row[c]).filter(Boolean))].join(" "));
+    t.classList.add("rc");
+    for (const body of t.tBodies) for (const tr of body.rows) { let c = 0;
+      for (const td of tr.cells) { if (!td.hasAttribute("data-label")) td.setAttribute("data-label", (td.colSpan || 1) > 1 ? "" : labels[c] || ""); if ((td.colSpan || 1) > 1) td.classList.add("span"); c += td.colSpan || 1; } }
+    if (t.tFoot) for (const tr of t.tFoot.rows) { let c = 0; for (const td of tr.cells) { td.setAttribute("data-label", labels[c] || ""); c += td.colSpan || 1; } }
+  });
+}
 function render() {
   if (redrawing) return setTimeout(render, 0);
   redrawing = true;
-  try { renderNow(); } finally { redrawing = false; }
+  try { renderNow(); labelTables(); } finally { redrawing = false; }
 }
 function renderNow() {
   const app = $("#app");
@@ -148,6 +167,7 @@ function shell(body) {
   </div>
   <nav class="tabs">${VIEWS.map(([k, t]) => `<a href="#/${k}" class="${ui.view === k ? "on" : ""}">${t}</a>`).join("")}</nav></header>
   <div class="wrap">${body}</div>
+  ${S && S.master ? `<nav class="bnav">${VIEWS.map(([k, t]) => `<a href="#/${k}" class="${ui.view === k ? "on" : ""}"><span class="bi">${NAV_ICONS[k] || "•"}</span><span>${NAV_SHORT[k] || t}</span></a>`).join("")}</nav>` : ""}
   ${S && S.master && undo.stack.length ? `<button class="undo-fab" data-act="undo" title="'${esc(undo.stack[undo.stack.length - 1].label)}' 되돌리기">↶ 되돌리기 <span class="muted">· ${esc(undo.stack[undo.stack.length - 1].label)}</span></button>` : ""}
   ${S && S.master ? `<button class="fab" data-act="newEntry">+ 기록하기</button>` : ""}`;
 }
@@ -270,15 +290,33 @@ function ledger() {
 function incomeTable(title, sec, rows) {
   const total = rows.reduce((s, e) => s + Number(e.amount || 0), 0);
   return `<div class="card"><h3>${title} <span class="row"><b>${won(total)}원</b><button class="btn sm" data-act="newEntry" data-type="income" data-section="${sec}">+ 추가</button></span></h3>
-  ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>소분류</th><th>계좌</th><th>내용</th><th class="num">금액</th><th></th></tr></thead><tbody>
+  ${mEntries(rows, "income")}${rows.length ? `<div class="tbl-wrap only-pc"><table class="tbl"><thead><tr><th>날짜</th><th>소분류</th><th>계좌</th><th>내용</th><th class="num">금액</th><th></th></tr></thead><tbody>
   ${rows.map((e) => `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${esc(e.minor)}</td><td>${accCell(e.accountId)}</td><td>${esc(e.memo)}</td><td class="num">${won(e.amount)}</td>${copyBtn(e)}</tr>`).join("")}</tbody></table></div>` : `<div class="empty">기록이 없어요</div>`}</div>`;
+}
+// 휴대폰용 내역 카드 (표 대신): 한 기록 = 두 줄
+function mEntries(rows, kind) {
+  if (!rows.length) return "";
+  return `<div class="mlist only-m">${rows.map((e) => {
+    const m = meth(e.methodId);
+    const title = e.memo || e.minor || (kind === "transfer" ? "이체" : "—");
+    const amt = kind === "expense" ? C.consume(e) : Number(e.amount) || 0;
+    const sub = kind === "transfer" ? `${esc(accName(e.fromId))} → ${esc(accName(e.toId))}`
+      : kind === "income" ? [e.minor, acc(e.accountId) ? acc(e.accountId).name : ""].filter(Boolean).map(esc).join(" · ")
+      : [m ? m.name : "", e.minor, e.toId ? "→ " + accName(e.toId) : ""].filter(Boolean).map(esc).join(" · ");
+    const extra = kind === "expense" && e.discount ? `할인 ${won(e.discount)}` : "";
+    return `<div class="mrow click" data-act="editEntry" data-ym="${e.date.slice(0, 7)}" data-id="${e.id}">
+      <div class="md">${md(e.date)}</div>
+      <div class="mm"><div class="mt">${esc(title)}</div><div class="ms">${sub}${extra ? ` · ${extra}` : ""}${e.note ? ` · ${esc(e.note)}` : ""}</div></div>
+      <div class="ma"><b class="${kind === "income" ? "pos" : ""}">${kind === "income" ? "+" : ""}${won(amt)}</b>
+        ${Number(e.unpaid) ? `<div class="mu"><span class="c-peach">미지급 ${won(e.unpaid)}</span> ${payBtn(e, e.date.slice(0, 7))}</div>` : ""}</div>
+    </div>`; }).join("")}</div>`;
 }
 const copyBtn = (e) => `<td style="width:1%"><button class="btn sm ghost" data-act="copyEntry" data-ym="${e.date.slice(0, 7)}" data-id="${e.id}" title="이 내용으로 새 기록 만들기">복사</button></td>`;
 function expenseTable(title, sec, rows, budget) {
   const tot = rows.reduce((s, e) => s + C.consume(e), 0);
   let run = budget || 0;
   return `<div class="card" style="margin-top:14px"><h3>${title} <span class="row">${budget ? `<span class="muted">예산 ${won(budget)} · 남음 <b class="${budget - tot < 0 ? "neg" : ""}">${won(budget - tot)}</b></span>` : ""}<b>${won(tot)}원</b><button class="btn sm" data-act="newEntry" data-type="expense" data-section="${sec}">+ 추가</button></span></h3>
-  ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>구분(결제수단)</th><th>결제 계좌</th><th>대분류</th><th>소분류</th><th>내용</th><th class="num">결제금액</th><th class="num">할인</th><th class="num">미지급</th><th class="num">실지출</th>${budget ? `<th class="num">예산 잔액</th>` : ""}${sec === "saving" ? "<th>적립 계좌</th>" : ""}<th>비고</th><th></th></tr></thead><tbody>
+  ${mEntries(rows, "expense")}${rows.length ? `<div class="tbl-wrap only-pc"><table class="tbl"><thead><tr><th>날짜</th><th>구분(결제수단)</th><th>결제 계좌</th><th>대분류</th><th>소분류</th><th>내용</th><th class="num">결제금액</th><th class="num">할인</th><th class="num">미지급</th><th class="num">실지출</th>${budget ? `<th class="num">예산 잔액</th>` : ""}${sec === "saving" ? "<th>적립 계좌</th>" : ""}<th>비고</th><th></th></tr></thead><tbody>
   ${rows.map((e) => { run -= C.consume(e); const m = meth(e.methodId);
     return `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${m ? esc(m.name) : "—"}</td><td>${accCell(e.accountId)}</td><td>${esc(e.major)}</td><td>${esc(e.minor)}</td><td>${esc(e.memo)}</td>
     <td class="num">${won(e.amount)}</td><td class="num">${e.discount ? won(e.discount) : ""}</td>
@@ -287,7 +325,7 @@ function expenseTable(title, sec, rows, budget) {
 }
 function transferTable(rows) {
   return `<div class="card" style="margin-top:14px"><h3>이체 (내 계좌끼리) <span class="row"><b>${won(rows.reduce((s, e) => s + Number(e.amount || 0), 0))}원</b><button class="btn sm" data-act="newEntry" data-type="transfer">+ 추가</button></span></h3>
-  ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>보낸 계좌</th><th>받은 계좌</th><th>내용</th><th class="num">금액</th><th></th></tr></thead><tbody>
+  ${mEntries(rows, "transfer")}${rows.length ? `<div class="tbl-wrap only-pc"><table class="tbl"><thead><tr><th>날짜</th><th>보낸 계좌</th><th>받은 계좌</th><th>내용</th><th class="num">금액</th><th></th></tr></thead><tbody>
   ${rows.map((e) => `<tr class="click" data-act="editEntry" data-ym="${ui.ym}" data-id="${e.id}"><td>${md(e.date)}</td><td>${esc(accName(e.fromId))}</td><td>${esc(accName(e.toId))}</td><td>${esc(e.memo)}</td><td class="num">${won(e.amount)}</td>${copyBtn(e)}</tr>`).join("")}</tbody></table></div>` : `<div class="empty">이체 기록이 없어요. 적금 납입·통장 간 이동은 여기에 기록하세요.</div>`}</div>`;
 }
 
@@ -343,8 +381,8 @@ function fixedBudgetTable(ym, b) {
   const tb = cols.reduce((t, c) => t + gBud[c.key], 0), ta = cols.reduce((t, c) => t + gAct[c.key], 0);
   return `<div class="card" style="margin-top:14px"><h3>고정 지출 예산표 <span class="row"><button class="btn sm" data-act="addBudgetLine">+ 항목 추가</button><button class="btn sm ghost" data-act="suggestLinks">연결 추천 채우기</button><button class="btn sm ghost" data-act="saveTemplate">이 예산을 기본값으로 저장</button></span></h3>
   <p class="muted" style="margin-top:-4px">🔗 연결: 항목에 소분류나 내용 키워드를 연결하면 이번 달 내역에서 실제 금액이 자동으로 채워져요 (보라색). 연결하지 않은 항목은 실제 칸에 직접 적으세요. 사람별 실제 금액은 결제수단의 주인 기준이에요.</p>
-  <div class="tbl-wrap"><table class="tbl"><thead>
-  <tr><th rowspan="2">항목</th><th rowspan="2">연결</th><th colspan="${cols.length + 1}" style="text-align:center;background:#FAF8FD">예산</th><th colspan="${cols.length + 1}" style="text-align:center;background:#F3EEFB">이번 달 실제</th><th rowspan="2" class="num">차이<br><span class="muted" style="font-weight:400">(예산−실제)</span></th><th rowspan="2"></th></tr>
+  <div class="tbl-wrap"><table class="tbl bud" style="--bc:${cols.length + 1}"><thead>
+  <tr><th rowspan="2">항목</th><th rowspan="2">연결</th><th colspan="${cols.length + 1}" style="text-align:center;background:var(--bg)">예산</th><th colspan="${cols.length + 1}" data-short="실제" style="text-align:center;background:var(--lav)">이번 달 실제</th><th rowspan="2" class="num">차이<br><span class="muted" style="font-weight:400">(예산−실제)</span></th><th rowspan="2"></th></tr>
   <tr>${cols.map((c) => `<th class="num">${esc(c.name)}</th>`).join("")}<th class="num">합계</th>${cols.map((c) => `<th class="num">${esc(c.name)}</th>`).join("")}<th class="num">합계</th></tr></thead>
   <tbody>${body}</tbody>
   <tfoot><tr><td>합계</td><td></td>${cols.map((c) => `<td class="num">${won(gBud[c.key])}</td>`).join("")}<td class="num">${won(tb)}</td>${cols.map((c) => `<td class="num">${won(gAct[c.key])}</td>`).join("")}<td class="num">${won(ta)}</td>${diffCell(tb, ta)}<td></td></tr></tfoot></table></div></div>`;
@@ -406,7 +444,10 @@ function assets() {
   return `<h2 class="page">계좌별 잔액</h2>
   <div class="grid g4">${kpi("사용 가능한 현금", as.cash, "입출금 합계", "t-sky")}${kpi("적금·예금", as.savings, "", "t-lav")}${kpi("투자", as.invest, "", "t-peach")}${kpi("합계", as.total, owners().map((o) => `${o} ${won(as.byOwner[o] || 0)}`).join(" · ") + (as.other ? ` · 기타 자산 ${won(as.other)} 별도` : ""), "t-mint")}</div>
   <div class="card" style="margin-top:14px"><h3>입출금·투자·기타 자산 계좌 <button class="btn sm" data-act="editAccount" data-new="1">+ 계좌 추가</button></h3>
-  <div class="tbl-wrap"><table class="tbl"><thead><tr>${sortTh("acc", "owner", "구분")}${sortTh("acc", "kind", "종류")}${sortTh("acc", "bank", "은행")}${sortTh("acc", "name", "계좌명")}${sortTh("acc", "purpose", "용도")}${sortTh("acc", "note", "비고")}${sortTh("acc", "opening", "기초잔액 (기준월)", true)}${sortTh("acc", "balance", "현재 잔액", true)}<th>${ui.sorts.acc ? `<button class="btn sm ghost" data-act="sortReset" data-t="acc">기본 정렬</button>` : ""}</th></tr></thead><tbody>
+  <div class="mlist only-m"><div class="sav-sort" style="margin:0 0 6px"><span class="muted">정렬</span><select data-sortsel="acc" title="나만 보기, 저장 안 됨">${opt([["", "기본 (구분 › 종류 › 은행)"], ["owner", "구분"], ["kind", "종류"], ["bank", "은행"], ["name", "계좌명"], ["balance:desc", "잔액 많은 순"], ["balance", "잔액 적은 순"]], ui.sorts.acc ? ui.sorts.acc.key + (ui.sorts.acc.dir === "desc" ? ":desc" : "") : "")}</select></div>
+  ${normal.map((a) => `<div class="mrow acc click ${isExpired(a) ? "expired" : ""}" data-act="editAccount" data-id="${a.id}"><div class="mm"><div class="mt">${ownerChip(a.owner)} ${esc(a.name)}</div><div class="ms">${[a.kind, a.bank, a.purpose].filter(Boolean).map(esc).join(" · ")}</div></div>
+    <div class="ma"><b class="${(balOf[a.id] ?? 0) < 0 ? "neg" : ""}">${a.active === false ? "사용 안 함" : won(balOf[a.id])}</b><div class="mu"><button class="btn sm ghost" data-act="history" data-id="${a.id}">내역</button></div></div></div>`).join("")}</div>
+  <div class="tbl-wrap only-pc"><table class="tbl"><thead><tr>${sortTh("acc", "owner", "구분")}${sortTh("acc", "kind", "종류")}${sortTh("acc", "bank", "은행")}${sortTh("acc", "name", "계좌명")}${sortTh("acc", "purpose", "용도")}${sortTh("acc", "note", "비고")}${sortTh("acc", "opening", "기초잔액 (기준월)", true)}${sortTh("acc", "balance", "현재 잔액", true)}<th>${ui.sorts.acc ? `<button class="btn sm ghost" data-act="sortReset" data-t="acc">기본 정렬</button>` : ""}</th></tr></thead><tbody>
   ${normal.map((a) => `<tr class="click ${isExpired(a) ? "expired" : ""}" data-act="editAccount" data-id="${a.id}"><td>${ownerChip(a.owner)}</td><td>${esc(a.kind)}</td><td>${esc(a.bank)}</td><td><b>${esc(a.name)}</b></td><td>${esc(a.purpose)}</td><td class="muted">${esc(a.note)}</td><td class="num muted">${won(a.opening)} (${esc(a.openingMonth || "")})</td><td class="num"><b class="${(balOf[a.id] ?? 0) < 0 ? "neg" : ""}">${a.active === false ? "사용 안 함" : won(balOf[a.id])}</b></td><td><button class="btn sm ghost" data-act="history" data-id="${a.id}">내역</button></td></tr>`).join("")}
   </tbody></table></div><p class="muted">잔액 = 기초잔액 + 입금 − 출금(실지출) ± 이체. 기초잔액은 '기준월' 1일 시점의 실제 통장 잔액을 넣어주세요.<br>보증금·빌려준 돈처럼 돌려받을 돈은 종류를 '기타 자산'으로 만들어 두세요. 맡길 때와 돌려받을 때 모두 <b>이체</b>로 기록하면 수입·지출로 잡히지 않고, 현금성 자산 합계에서도 빠져요.</p></div>
   <h2 class="page">적금·예금 <button class="btn sm" data-act="editAccount" data-new="1" data-kind="적금">+ 적금 추가</button>
@@ -561,6 +602,7 @@ function settings() {
 let modal = null;
 function openModal(html, wide) {
   $("#modal-root").innerHTML = `<div class="modal-bg" data-act="closeBg"><div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true">${html}</div></div>`;
+  labelTables($("#modal-root"));
   const f = $("#modal-root input:not([type=hidden]):not([type=checkbox]), #modal-root select");
   if (f && window.innerWidth > 700) f.focus();
 }
@@ -1204,3 +1246,6 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && ui.monthPicker) { ui.monthPicker = false; return render(); }
   if (ev.key === "Escape" && $("#modal-root .modal")) closeModal();
 });
+
+// 홈 화면 앱(PWA): 앱 파일을 저장해 두고 빠르게 열기. 새 버전은 인터넷이 될 때 자동으로 받아요.
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
