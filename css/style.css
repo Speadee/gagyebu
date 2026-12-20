@@ -75,8 +75,8 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
 .tbl tr.click:hover td{background:#FBF9FE}
 .tbl .num{text-align:right;font-variant-numeric:tabular-nums}
 .tbl tfoot td{font-weight:700;border-bottom:0}
-.tbl tr.grp td{background:#FAF8FD;font-weight:700}
-.tbl input.cell{width:100px;text-align:right;border:1px solid transparent;background:transparent;border-radius:6px;padding:4px 6px}
+.tbl tr.grp td{background:var(--bg);font-weight:600}
+.tbl input.cell{width:100px;text-align:right;border:1px solid transparent;background:transparent;border-radius:6px;padding:4px 7px;margin:-5px -8px;font:inherit;color:inherit;box-sizing:content-box}
 .tbl input.cell:hover{border-color:var(--line)} .tbl input.cell:focus{border-color:var(--lav-d);background:var(--card);outline:0}
 .tbl input.cell.name{width:180px;text-align:left}
 .empty{color:var(--sub);text-align:center;padding:18px;font-size:14px}
@@ -111,10 +111,19 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
 @media (min-width:700px){.modal{border-radius:20px}}
 .modal.wide{max-width:820px}
 .modal h3{margin:0 0 14px;font-size:18px;display:flex;align-items:center;justify-content:space-between}
-.form{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+.form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;align-items:start}
 .form .full{grid-column:1/-1}
 .field label{display:block;font-size:12px;color:var(--sub);margin-bottom:4px;font-weight:600}
-.field input,.field select,.field textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:#FCFBFE}
+.field{min-width:0}
+.field input,.field select,.field textarea{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--card);font-size:14px;line-height:1.3;color:var(--ink);-webkit-appearance:none;appearance:none}
+.field input:not([type=checkbox]):not([type=radio]):not([type=color]),.field select{height:42px}
+.field textarea{padding:10px 12px;min-height:72px}
+.field select{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237C7A90' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+.field input[type=date],.field input[type=month]{text-align:left;padding-top:0;padding-bottom:0}
+.field input::-webkit-date-and-time-value{text-align:left;margin:0}
+.field input[type=checkbox]{width:auto;height:auto;-webkit-appearance:checkbox;appearance:auto;display:inline-block}
+.field .seg{display:flex;width:100%}
+.field .seg button{flex:1}
 .field input:focus,.field select:focus,.field textarea:focus{outline:0;border-color:var(--lav-d);background:var(--card)}
 .field .err{color:var(--pink-d);font-size:12px;min-height:16px;margin-top:2px}
 .field .help{color:var(--sub);font-size:12px;margin-top:3px}
@@ -176,8 +185,8 @@ a{color:var(--lav-d);text-decoration:none} a:hover{text-decoration:underline}
 .tbl th.sortable{cursor:pointer;user-select:none}
 .tbl th.sortable:hover{color:var(--ink)}
 .tbl th.sortable.on{color:var(--lav-d)}
-.tbl tr.expired td{opacity:.5;filter:grayscale(1)}
-.card.expired{opacity:.55;filter:grayscale(1);background:var(--bg);box-shadow:none;border:1px dashed var(--line)}
+.tbl tr.expired td{opacity:.55}
+.card.expired{opacity:.6}
 .sav-sort{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:13px;font-weight:400}
 .sav-sort select{border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--card)}
 h2.page{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -196,12 +205,14 @@ h2.page{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .brand ~ .who{font-size:12px}
   .month-nav{order:3;margin:0 auto}
   .tabs{display:none}
-  .bnav{display:grid;grid-template-columns:repeat(7,1fr);position:fixed;left:0;right:0;bottom:0;z-index:35;background:var(--card);border-top:1px solid var(--line);padding:4px 2px calc(4px + env(safe-area-inset-bottom))}
-  .bnav a{display:flex;flex-direction:column;align-items:center;gap:1px;text-decoration:none;color:var(--sub);font-size:11px;padding:4px 0;border-radius:10px}
-  .bnav a .bi{font-size:18px;line-height:1.2;filter:grayscale(.6);opacity:.8}
-  .bnav a.on{color:var(--ink);font-weight:700;background:var(--lav)}
-  .bnav a.on .bi{filter:none;opacity:1}
-  .fab{bottom:calc(70px + env(safe-area-inset-bottom));right:14px;padding:12px 18px}
+  .bnav{display:grid;grid-template-columns:repeat(7,1fr);position:fixed;left:0;right:0;bottom:0;z-index:35;padding:6px 4px calc(2px + env(safe-area-inset-bottom));
+    background:color-mix(in srgb,var(--card) 82%,transparent);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid color-mix(in srgb,var(--ink) 18%,transparent)}
+  .bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;text-decoration:none;color:var(--sub);font-size:10px;font-weight:500;letter-spacing:-.1px;padding:2px 0 4px;-webkit-tap-highlight-color:transparent}
+  .bnav a .bi{display:block;height:26px}
+  .bnav a .bi svg{display:block;width:26px;height:26px}
+  .bnav a.on{color:var(--lav-d);font-weight:600}
+  .bnav a.on svg{stroke-width:2.2}
+  .fab{bottom:calc(72px + env(safe-area-inset-bottom));right:14px;padding:12px 18px}
   .undo-fab{bottom:calc(124px + env(safe-area-inset-bottom));right:14px}
   .toast{bottom:calc(130px + env(safe-area-inset-bottom))}
   h2.page{font-size:18px;margin:18px 0 10px}
@@ -221,7 +232,7 @@ h2.page{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .tbl.rc tr > :first-child::before,.tbl.rc td[data-label=""]::before{display:none}
   .tbl.rc td.span{grid-column:1/-1}
   .tbl.rc td:empty{display:none}
-  .tbl.rc tr.expired{opacity:.6}
+
   .tbl.rc input,.tbl.rc select{width:100%;max-width:none}
   /* 머리글 없는 작은 표 → 줄바꿈 목록 */
   .tbl.rl,.tbl.rl tbody{display:block}
@@ -242,14 +253,14 @@ h2.page{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .theme-grid{grid-template-columns:1fr}
 }
 @media (max-width:640px){
-  .tbl.rc.bud tr{grid-template-columns:repeat(var(--bc,4),minmax(0,1fr));gap:6px 8px}
+  .tbl.rc.bud tr{grid-template-columns:repeat(var(--bc,4),minmax(0,1fr));gap:8px 8px}
   .tbl.rc.bud tr > :nth-child(2){grid-column:1/-1}
   .tbl.rc.bud tr > :nth-child(2)::before{display:none}
   .tbl.rc.bud td[data-label^="차이"]{grid-column:1/-2}
-  .tbl.rc.bud tr.grp{background:var(--bg)}
-  .tbl.rc.bud input.cell{padding:4px 6px;text-align:right}
-  .tbl.rc.bud input.cell.name{text-align:left;font-weight:700}
   .tbl.rc.bud tr > :last-child{align-self:end;justify-self:end}
+  .tbl.rc.bud td.num:not(:has(input)):not(:has(button)){line-height:34px}
+  .tbl.rc.bud td.num::before{line-height:1.35}
+  .tbl.rc.bud tr.grp td.num{line-height:1.35}
 }
 @media (max-width:640px){
   .tbl.rc.bud td:empty{display:block}
@@ -258,7 +269,7 @@ h2.page{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 @media (max-width:640px){
   .tbl.rc tr{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}
   .mrow.acc{grid-template-columns:1fr auto}
-  .mrow.expired{opacity:.5;filter:grayscale(1)}
+  .mrow.expired{opacity:.55}
   .alert{flex-wrap:wrap;gap:4px 10px}
   .alert > b:first-child{flex:1 1 100%}
   .alert .btn{margin-left:auto;white-space:nowrap}
@@ -271,7 +282,21 @@ h2.page{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 @media (max-width:640px){
   .tbl.rc td:has(> input.name),.tbl.rc td:has(> textarea){grid-column:1/-1}
 }
+
+/* 휴대폰 표 카드: 글자 크기·정렬 통일 */
 @media (max-width:640px){
-  /* 아이폰은 16px보다 작은 입력칸을 누르면 화면을 확대해서, 입력칸 글자를 16px로 */
-  input,select,textarea{font-size:16px!important}
+  .tbl.rc td,.tbl.rc tbody th{font-size:14px;font-weight:400;line-height:1.35}
+  .tbl.rc td b{font-weight:600}
+  .tbl.rc tr > :first-child{font-size:15px;font-weight:700}
+  .tbl.rc tr > :first-child .muted{font-size:12px;font-weight:400}
+  .tbl.rc tr.grp{background:var(--bg)}
+  .tbl.rc tr.grp td{background:transparent;font-weight:400}
+  .tbl.rc tr.grp > :first-child{font-weight:700}
+  .tbl.rc input.cell{display:block;width:100%!important;margin:2px 0 0;padding:6px 8px;height:auto;box-sizing:border-box;text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:8px;font-size:14px}
+  .tbl.rc input.cell.name{font-size:15px;font-weight:700;background:transparent;border-color:transparent;padding:0;margin:0}
+  .tbl.rc input.cell.name:focus{border-color:var(--lav-d);padding:4px 6px}
+  .tbl.rc .btn.sm{font-size:12px}
+  .tbl.yrs .yoy{display:inline;margin-left:6px}
 }
+.tbl .yoy{font-size:11px;font-weight:400}
+.field .err:empty{display:none}
