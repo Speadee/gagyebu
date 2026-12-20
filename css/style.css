@@ -15,7 +15,6 @@ button,input,select,textarea{font:inherit;color:inherit}
 .top{position:sticky;top:0;z-index:20;background:var(--bg);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
 .top-in{max-width:1180px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .brand{font-weight:700;font-size:17px;display:flex;align-items:center;gap:8px}
-.brand .dot{width:12px;height:12px;border-radius:50%;background:linear-gradient(135deg,#C9B6EF,#F7B9CC)}
 .month-nav{display:flex;align-items:center;gap:4px;margin:0 auto;background:var(--card);border-radius:999px;padding:3px;box-shadow:var(--shadow)}
 .month-nav b{min-width:110px;text-align:center;font-weight:600}
 .icon-btn{border:0;background:transparent;width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:18px;color:var(--sub)}
@@ -162,7 +161,7 @@ a{color:var(--lav-d);text-decoration:none} a:hover{text-decoration:underline}
 .month-grid button:hover{background:var(--lav)}
 .month-grid button.now{outline:1.5px solid var(--lav-d)}
 .month-grid button.on{background:var(--ink);color:var(--card)}
-.dot{position:absolute;top:5px;right:7px;width:6px;height:6px;border-radius:50%;background:#F4A3BB}
+.month-pop .dot{position:absolute;top:5px;right:7px;width:6px;height:6px;border-radius:50%;background:#F4A3BB}
 .undo-fab{position:fixed;right:20px;bottom:84px;z-index:30;border:1px solid var(--line);border-radius:999px;padding:9px 16px;font-weight:600;font-size:13px;background:var(--card);color:var(--ink);box-shadow:0 6px 18px rgba(54,52,74,.14);cursor:pointer;max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .undo-fab:hover{background:var(--lav)}
 .btn.pay.공용{background:var(--pay-공용-bg,var(--mint));color:var(--pay-공용-fg,var(--mint-d))}
@@ -254,17 +253,13 @@ h2.page{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 }
 @media (max-width:640px){
   .tbl.rc.bud tr{grid-template-columns:repeat(var(--bc,4),minmax(0,1fr));gap:8px 8px}
-  .tbl.rc.bud tr > :nth-child(2){grid-column:1/-1}
-  .tbl.rc.bud tr > :nth-child(2)::before{display:none}
-  .tbl.rc.bud td[data-label^="차이"]{grid-column:1/-2}
-  .tbl.rc.bud tr > :last-child{align-self:end;justify-self:end}
+  .tbl.rc.bud td[data-label^="차이"]{grid-column:1/-1}
   .tbl.rc.bud td.num:not(:has(input)):not(:has(button)){line-height:34px}
   .tbl.rc.bud td.num::before{line-height:1.35}
   .tbl.rc.bud tr.grp td.num{line-height:1.35}
 }
 @media (max-width:640px){
   .tbl.rc.bud td:empty{display:block}
-  .tbl.rc.bud tr > td:nth-child(2):empty{display:none}
 }
 @media (max-width:640px){
   .tbl.rc tr{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}
@@ -300,3 +295,54 @@ h2.page{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 }
 .tbl .yoy{font-size:11px;font-weight:400}
 .field .err:empty{display:none}
+
+/* ───────── 계정 카드 (설정) ───────── */
+.card.acct{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.acct-who{display:flex;flex-direction:column;line-height:1.35}
+.acct-who .muted{font-size:13px}
+
+/* ───────── 내역 정렬·사람 필터 ───────── */
+.seg.owner-f button.on.chip{padding:6px 12px;border-radius:8px;font-size:14px}
+
+/* ───────── 예산표: 화면 폭 안에 맞춤 ───────── */
+.tbl.bud{table-layout:fixed;width:100%;font-size:13px}
+.tbl.bud col.c-name{width:21%}
+.tbl.bud th,.tbl.bud td{padding:7px 6px;overflow:hidden;text-overflow:ellipsis}
+.tbl.bud th{white-space:normal;line-height:1.25}
+.tbl.bud input.cell{width:100%;box-sizing:border-box;margin:-4px 0;padding:4px 0;border-radius:6px}
+.tbl.bud input.cell:hover,.tbl.bud input.cell:focus{padding:4px 5px}
+.tbl.bud td.bname{white-space:normal}
+.tbl.bud .bn{display:flex;align-items:center;gap:4px}
+.tbl.bud .bn input.cell.name{flex:1;min-width:0;font-weight:600}
+.tbl.bud .bn .del{padding:2px 6px;opacity:0;transition:opacity .15s}
+.tbl.bud tr:hover .bn .del,.tbl.bud .bn .del:focus{opacity:1}
+.tbl.bud td.bname > .btn{margin-top:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;padding:2px 8px}
+.tbl.bud .btn.tot{display:inline-flex;flex-direction:column;align-items:flex-end;line-height:1.2;padding:2px 6px;font-size:13px}
+.tbl.bud .btn.tot small{font-size:11px;color:var(--sub);font-weight:400}
+@media (max-width:1100px){.tbl th,.tbl td{padding-left:6px;padding-right:6px}.tbl{font-size:13px}}
+@media (max-width:640px){
+  .tbl.rc.bud{font-size:14px}
+  .tbl.rc.bud td{overflow:visible}
+  .tbl.rc.bud td.bname > .btn{font-size:12px;margin-top:6px}
+  .tbl.rc.bud .bn .del{opacity:1}
+  .tbl.rc.bud .btn.tot{align-items:flex-start;padding:0;font-size:14px;line-height:1.3}
+  .tbl.rc.bud td.num:has(.btn.tot){line-height:1.3}
+  .who{display:none}
+  .seg.owner-f{order:3}
+}
+/* 입력칸 글자 세로 가운데 (아이폰 날짜칸 포함) */
+.field input[type=date],.field input[type=month],.field input[type=time]{line-height:40px;display:flex;align-items:center}
+.field input[type=date]::-webkit-date-and-time-value,.field input[type=month]::-webkit-date-and-time-value{min-height:40px;line-height:40px;margin:0;padding:0}
+.field input[type=date]::-webkit-datetime-edit{padding:0;line-height:40px}
+/* 표가 화면보다 넓어지지 않게: 글자 칸은 줄바꿈(단어 단위), 숫자 칸은 한 줄 */
+.tbl{width:100%}
+.tbl td:not(.num),.tbl th{white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+.tbl td .btn{white-space:nowrap}
+.tbl td .chip{white-space:nowrap}
+.tbl input.cell{width:min(100px,100%)}
+.tbl input.cell.name{width:min(180px,100%)}
+.tbl.bud input.cell,.tbl.bud input.cell.name{width:100%}
+.seg.owner-f button.on.chip.공용{background:var(--own-공용-bg,var(--mint));color:var(--own-공용-fg,var(--mint-d))}
+.seg.owner-f button.on.chip.m0{background:var(--own-m0-bg,var(--pink));color:var(--own-m0-fg,var(--pink-d))}
+.seg.owner-f button.on.chip.m1{background:var(--own-m1-bg,var(--sky));color:var(--own-m1-fg,var(--sky-d))}
+h2.page .seg{font-size:14px}
