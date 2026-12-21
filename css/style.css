@@ -415,3 +415,16 @@ svg .hit:hover{opacity:.75}
 *{-webkit-tap-highlight-color:rgba(122,98,184,.12)}
 svg .hit{pointer-events:visible}
 svg .hit.pad:hover{opacity:1}
+/* 끌어서 순서 바꾸기 */
+.drag-h{display:inline-flex;align-items:center;justify-content:center;width:18px;margin-right:4px;color:var(--sub);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;font-size:14px;line-height:1}
+.drag-h:hover{color:var(--ink)}
+.is-dragging,.is-dragging *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}
+.dragging{opacity:.6;background:var(--lav)!important;outline:2px dashed var(--lav-d);outline-offset:-2px}
+.tbl td.dh{white-space:nowrap}
+.tbl td.dh input.cell.name{width:min(160px,100%)}
+.tbl.cats .subs-cell{min-width:300px}
+.tbl.cats .subs-cell > .btn{margin-top:4px}
+.chips-sort .bank-chip{padding-left:4px}
+.sub-add{width:110px;border:1px dashed var(--line);border-radius:999px;padding:4px 10px;background:transparent;font:inherit;font-size:13px}
+.sub-add:focus{border-style:solid;border-color:var(--lav-d);outline:none}
+@media (max-width:640px){.tbl.cats .subs-cell{min-width:0}.drag-h{width:24px;font-size:18px}}
