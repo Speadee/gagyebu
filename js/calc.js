@@ -159,10 +159,16 @@ export function savingsInfo(S, acc, today = todayStr()) {
 
 // ── 월 요약 (12월!C5~C7 + 대시보드)
 // 리포트에서 뺄 기록: 이월·보증금처럼 실제 벌거나 쓴 돈이 아닌 것 (계좌 잔액에는 그대로 반영)
-export const DEFAULT_REPORT_EXCLUDE = ["이월", "보증금"];
+// 페이머니 충전: 은행 돈을 페이로 옮긴 것이라 수입·소비가 아님 (실제 사용은 페이로 결제한 기록에서 잡힘)
+export const DEFAULT_REPORT_EXCLUDE = ["이월", "보증금", "페이머니 충전"];
+export function reportExcludeKeys(master) {
+  let keys = Array.isArray(master.reportExclude) ? master.reportExclude.slice() : DEFAULT_REPORT_EXCLUDE.slice();
+  if (Array.isArray(master.reportExclude) && master.reportExcludeVer !== 2 && !keys.includes("페이머니 충전")) keys.push("페이머니 충전"); // 예전에 저장한 목록에도 추가
+  return keys;
+}
 export function reportExcluded(master, e) {
   if (e.type === "transfer") return false;
-  const keys = (master.reportExclude ?? DEFAULT_REPORT_EXCLUDE).map((k) => String(k).trim()).filter(Boolean);
+  const keys = reportExcludeKeys(master).map((k) => String(k).trim()).filter(Boolean);
   return keys.some((k) => e.minor === k || e.major === k || String(e.memo || "").includes(k));
 }
 export function monthSummary(S, ym) {
