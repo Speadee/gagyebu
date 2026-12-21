@@ -419,6 +419,7 @@ export function taxUsage(S, year, memberName) {
       const m = methods[e.methodId];
       if (!m || m.owner !== memberName) continue;
       const amt = consume(e);
+      if (reportExcluded(M, e)) { u.excluded += amt; continue; } // 페이머니 충전 등: 실제 사용은 충전금으로 결제할 때 잡힘
       if (!["credit", "debit", "cash"].includes(m.type)) { u.other += amt; continue; }
       if ((T.excludedMajors || []).includes(e.major) || (T.excludedMinors || []).includes(e.minor)) { u.excluded += amt; continue; }
       if ((T.transitMinors || []).includes(e.minor)) u.transit += amt;
