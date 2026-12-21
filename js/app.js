@@ -90,6 +90,9 @@ function bankList() {
   const used = Object.values(M().accounts || {}).map((a) => a.bank).filter(Boolean);
   return [...new Set([...DEFAULT_BANKS, ...used])].sort(ko);
 }
+// 소분류 칩: 끌어서 순서, ✕ 삭제, 입력칸으로 추가
+const subChips = (key, subs) => `<div class="row chips-sort" data-sort="subs:${key}" style="flex-wrap:wrap;gap:5px">${subs.map((x, j) => `<span class="chip gray bank-chip" data-sid="${j}"><span class="drag-h" title="끌어서 순서 바꾸기" aria-label="순서 바꾸기">⠿</span>${esc(x)}<button class="x" data-act="delSub" data-i="${key}" data-j="${j}" aria-label="${esc(x)} 삭제">✕</button></span>`).join("")}
+  <input class="sub-add" data-keep="sub-add-${key}" data-subadd="${key}" placeholder="+ 소분류" aria-label="소분류 추가"></div>`;
 const payBtn = (e, ym) => `<button class="btn sm pay ${ownerOfEntry(e).cls}" data-act="clearUnpaid" data-ym="${ym}" data-id="${e.id}" title="${esc(ownerOfEntry(e).name)} · 결제 완료 → 계좌에서 빠짐">결제완료</button>`;
 // 계좌 이름 앞의 "(이름)" 접두어 — 구분을 고르면 자동으로 붙음
 const stripOwner = (name) => { const m = /^\((.+?)\)\s*/.exec(name || ""); return m && owners().includes(m[1]) ? name.slice(m[0].length) : (name || ""); };
@@ -133,6 +136,7 @@ function render() {
   try { renderNow(); labelTables(); } finally { redrawing = false; }
 }
 function renderNow() {
+  if (S && S.master) C.configure(S.master);
   const app = $("#app");
   if (!user) { app.innerHTML = loginView(); return; }
   if (loadError) { app.innerHTML = errorView(); return; }
@@ -653,8 +657,8 @@ function settings() {
     <button class="btn sm danger" data-act="delMethods" ${ui.selMethods.size ? "" : "disabled"}>선택 삭제${ui.selMethods.size ? ` (${ui.selMethods.size})` : ""}</button>
     <button class="btn sm" data-act="offMethods" ${ui.selMethods.size ? "" : "disabled"}>선택한 것 사용 안 함</button>
     <span class="muted">기록에 쓰인 결제수단은 삭제 대신 '사용 안 함'으로 두면 목록에서 숨겨지고 지난 기록은 그대로 남아요.</span></div>
-    <table class="tbl"><thead><tr><th></th><th>이름</th><th>구분</th><th>유형</th><th>결제 계좌</th><th class="num">월 실적 목표</th><th>사용</th><th></th></tr></thead><tbody>
-    ${C.methodsList(m).map((x) => `<tr style="${x.active === false ? "opacity:.5" : ""}"><td><input type="checkbox" data-change="selMethod" data-id="${x.id}" ${ui.selMethods.has(x.id) ? "checked" : ""} aria-label="선택"></td><td><div class="row" style="flex-wrap:nowrap;gap:4px">${x.owner && x.owner !== "공용" ? `<span class="chip ${ownerCls(x.owner)}">(${esc(x.owner)})</span>` : ""}<input class="cell name" data-change="method" data-id="${x.id}" data-k="name" value="${esc(stripOwner(x.name))}" placeholder="예: 현대 신용"></div></td>
+    <table class="tbl"><thead><tr><th></th><th>이름</th><th>구분</th><th>유형</th><th>결제 계좌</th><th class="num">월 실적 목표</th><th>사용</th><th></th></tr></thead><tbody data-sort="methods">
+    ${C.methodsList(m).map((x) => `<tr data-sid="${x.id}" style="${x.active === false ? "opacity:.5" : ""}"><td class="dh"><span class="drag-h" title="끌어서 순서 바꾸기" aria-label="순서 바꾸기">⠿</span><input type="checkbox" data-change="selMethod" data-id="${x.id}" ${ui.selMethods.has(x.id) ? "checked" : ""} aria-label="선택"></td><td><div class="row" style="flex-wrap:nowrap;gap:4px">${x.owner && x.owner !== "공용" ? `<span class="chip ${ownerCls(x.owner)}">(${esc(x.owner)})</span>` : ""}<input class="cell name" data-change="method" data-id="${x.id}" data-k="name" value="${esc(stripOwner(x.name))}" placeholder="예: 현대 신용"></div></td>
     <td><select data-change="method" data-id="${x.id}" data-k="owner">${opt(owners().map((o) => [o, o]), x.owner)}</select></td>
     <td><select data-change="method" data-id="${x.id}" data-k="type">${opt(Object.entries(MTYPES), x.type)}</select></td>
     <td><select data-change="method" data-id="${x.id}" data-k="accountId">${opt(accOpts, x.accountId)}</select></td>
@@ -665,23 +669,25 @@ function settings() {
   </details>
   <details class="set" ${setOpen("banks")}><summary>은행 목록</summary>
     <p class="muted">계좌를 추가·수정할 때 고르는 은행이에요. 지운 은행을 쓰던 계좌는 이름이 그대로 남아요.</p>
-    <div class="row" style="flex-wrap:wrap;gap:6px">${bankList().map((b, i) => `<span class="chip gray bank-chip">${esc(b)}<button class="x" data-act="delBank" data-i="${i}" aria-label="${esc(b)} 삭제">✕</button></span>`).join("")}</div>
+    <div class="row chips-sort" data-sort="banks" style="flex-wrap:wrap;gap:6px">${bankList().map((b, i) => `<span class="chip gray bank-chip" data-sid="${i}"><span class="drag-h" title="끌어서 순서 바꾸기" aria-label="순서 바꾸기">⠿</span>${esc(b)}<button class="x" data-act="delBank" data-i="${i}" aria-label="${esc(b)} 삭제">✕</button></span>`).join("")}</div>
     <div class="row" style="margin-top:10px;gap:6px"><input class="bank-new" data-keep="bank-new" placeholder="새 은행 이름" style="max-width:200px;padding:7px 10px;border:1px solid var(--line);border-radius:10px"><button class="btn sm" data-act="addBank">+ 추가</button></div>
   </details>
   <details class="set" ${setOpen("cats")}><summary>분류 (대분류·소분류)</summary>
     <p class="muted">소분류는 쉼표(,)로 구분해요. 기본 구분은 지출 입력 시 처음 선택되는 값이에요.</p>
-    <div class="field"><label>수입 소분류</label><textarea class="note" data-change="incomeSubs">${esc(((m.categories.income || [])[0] || { subs: [] }).subs.join(", "))}</textarea></div>
-    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>지출 대분류</th><th>기본 구분</th><th>소분류</th><th></th></tr></thead><tbody>
-    ${m.categories.expense.map((c, i) => `<tr><td><input class="cell name" data-change="cat" data-i="${i}" data-k="name" value="${esc(c.name)}"></td>
+    <div class="field"><label>수입 소분류 <button class="btn sm ghost" data-act="editSubs" data-i="inc">${ui.editSubs === "inc" ? "칩으로 보기" : "✎ 글자로 편집"}</button></label>
+      ${ui.editSubs === "inc" ? `<textarea class="note" data-change="incomeSubs">${esc(((m.categories.income || [])[0] || { subs: [] }).subs.join(", "))}</textarea>` : subChips("inc", ((m.categories.income || [])[0] || { subs: [] }).subs)}</div>
+    <div class="tbl-wrap"><table class="tbl cats"><thead><tr><th>지출 대분류</th><th>기본 구분</th><th>소분류 <span class="muted" style="font-weight:400">끌어서 순서 변경</span></th><th></th></tr></thead><tbody data-sort="cats">
+    ${m.categories.expense.map((c, i) => `<tr data-sid="${i}"><td class="dh"><span class="drag-h" title="끌어서 순서 바꾸기" aria-label="순서 바꾸기">⠿</span><input class="cell name" data-change="cat" data-i="${i}" data-k="name" value="${esc(c.name)}"></td>
     <td><select data-change="cat" data-i="${i}" data-k="section">${opt(Object.entries(SECTIONS), c.section)}</select></td>
-    <td style="white-space:normal;min-width:320px"><input class="cell name" style="width:100%" data-change="cat" data-i="${i}" data-k="subs" value="${esc(c.subs.join(", "))}"></td>
+    <td class="subs-cell">${ui.editSubs === String(i) ? `<input class="cell name" style="width:100%" data-change="cat" data-i="${i}" data-k="subs" value="${esc(c.subs.join(", "))}">` : subChips(String(i), c.subs)}
+      <button class="btn sm ghost" data-act="editSubs" data-i="${i}">${ui.editSubs === String(i) ? "칩으로 보기" : "✎"}</button></td>
     <td><button class="btn sm ghost" data-act="delCat" data-i="${i}">✕</button></td></tr>`).join("")}
     </tbody></table></div><button class="btn sm" data-act="addCat" style="margin-top:8px">+ 대분류 추가</button>
   </details>
   <details class="set" ${setOpen("groups")}><summary>예산 그룹 (소비 분석 행)</summary>
     <p class="muted">기준: 대분류/소분류/결제계좌 이름/저축(저축성지출+적금·투자 이체)/없음. 값은 쉼표로 구분. '고정'에 체크한 그룹은 예산표의 고정 지출에 들어가요.</p>
-    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>이름</th><th>기준</th><th>값</th><th>고정</th><th class="num">기본 예산(고정 아님)</th><th></th></tr></thead><tbody>
-    ${(m.budgetGroups || []).map((x, i) => `<tr><td><input class="cell name" data-change="grp" data-i="${i}" data-k="name" value="${esc(x.name)}"></td>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>이름</th><th>기준</th><th>값</th><th>고정</th><th class="num">기본 예산(고정 아님)</th><th></th></tr></thead><tbody data-sort="groups">
+    ${(m.budgetGroups || []).map((x, i) => `<tr data-sid="${i}"><td class="dh"><span class="drag-h" title="끌어서 순서 바꾸기" aria-label="순서 바꾸기">⠿</span><input class="cell name" data-change="grp" data-i="${i}" data-k="name" value="${esc(x.name)}"></td>
     <td><select data-change="grp" data-i="${i}" data-k="field">${opt([["major", "대분류"], ["minor", "소분류"], ["account", "결제계좌"], ["saving", "저축"], ["section", "구분"], ["none", "없음"]], x.match.field)}</select></td>
     <td><input class="cell name" data-change="grp" data-i="${i}" data-k="values" value="${esc((x.match.values || []).join(", "))}"></td>
     <td><input type="checkbox" data-change="grp" data-i="${i}" data-k="fixed" ${x.fixed ? "checked" : ""}></td>
@@ -728,6 +734,55 @@ function syncScrollLock() {
   else if (!open && lockY !== null) { document.body.classList.remove("modal-open"); document.body.style.top = ""; window.scrollTo(0, lockY); lockY = null; }
 }
 new MutationObserver(syncScrollLock).observe(document.getElementById("modal-root"), { childList: true });
+// ───────── 끌어서 순서 바꾸기 (마우스·손가락 모두) ─────────
+function getSubs(key) { const m = M(); return key === "inc" ? [...(((m.categories.income || [])[0] || { subs: [] }).subs)] : [...m.categories.expense[Number(key)].subs]; }
+function setSubs(key, subs) {
+  if (key === "inc") return store.setMaster(["categories", "income"], [{ ...((M().categories.income || [])[0] || { name: "수입" }), subs }]);
+  const c = M().categories.expense.map((x) => ({ ...x })); c[Number(key)].subs = subs; return store.setMaster(["categories", "expense"], c);
+}
+function applyOrder(key, sids) {
+  const m = M(), byIdx = (arr) => sids.map((i) => arr[Number(i)]);
+  undo.pending = { label: "순서 변경", ops: null };
+  if (key === "methods") { const ms = {}; sids.forEach((id, i) => { ms[id] = { ...m.methods[id], order: i }; }); for (const [id, x] of Object.entries(m.methods)) if (!ms[id]) ms[id] = x; return run(store.setMaster(["methods"], ms), "순서를 바꿨어요"); }
+  if (key === "banks") return run(store.setMaster(["banks"], byIdx(bankList())), "순서를 바꿨어요");
+  if (key === "cats") return run(store.setMaster(["categories", "expense"], byIdx(m.categories.expense)), "순서를 바꿨어요");
+  if (key === "groups") return run(store.setMaster(["budgetGroups"], byIdx(m.budgetGroups || [])), "순서를 바꿨어요");
+  if (key.startsWith("subs:")) { const k = key.slice(5); return run(setSubs(k, byIdx(getSubs(k))), "순서를 바꿨어요"); }
+}
+const drag = { el: null, box: null, id: null, moved: false };
+document.addEventListener("pointerdown", (ev) => {
+  const h = ev.target.closest(".drag-h"); if (!h) return;
+  const el = h.closest("[data-sid]"), box = el && el.parentElement.closest("[data-sort]");
+  if (!el || !box || el.parentElement !== box) return;
+  ev.preventDefault(); h.setPointerCapture(ev.pointerId);
+  Object.assign(drag, { el, box, id: ev.pointerId, moved: false, before: [...box.children].filter((c) => c.dataset.sid != null).map((c) => c.dataset.sid).join(",") });
+  el.classList.add("dragging"); document.body.classList.add("is-dragging");
+});
+document.addEventListener("pointermove", (ev) => {
+  if (!drag.el || ev.pointerId !== drag.id) return;
+  ev.preventDefault();
+  const t = document.elementFromPoint(ev.clientX, ev.clientY), over = t && t.closest("[data-sid]");
+  if (!over || over === drag.el || over.parentElement !== drag.box) return;
+  const r = over.getBoundingClientRect(), horiz = drag.box.classList.contains("chips-sort");
+  const after = horiz ? (ev.clientY > r.bottom ? true : ev.clientY < r.top ? false : ev.clientX > r.left + r.width / 2) : ev.clientY > r.top + r.height / 2;
+  drag.box.insertBefore(drag.el, after ? over.nextSibling : over); drag.moved = true;
+  if (!horiz && ev.clientY < 60) window.scrollBy(0, -12); else if (!horiz && ev.clientY > window.innerHeight - 90) window.scrollBy(0, 12);
+}, { passive: false });
+function endDrag(ev) {
+  if (!drag.el || (ev && ev.pointerId !== drag.id)) return;
+  const { el, box } = drag; el.classList.remove("dragging"); document.body.classList.remove("is-dragging");
+  const ids = [...box.children].filter((c) => c.dataset.sid != null).map((c) => c.dataset.sid);
+  drag.el = null;
+  if (ids.join(",") !== drag.before) applyOrder(box.dataset.sort, ids);
+}
+document.addEventListener("pointerup", endDrag); document.addEventListener("pointercancel", endDrag);
+// 소분류 추가: 입력 후 Enter
+document.addEventListener("keydown", (ev) => {
+  const el = ev.target; if (ev.key !== "Enter" || !el.dataset || el.dataset.subadd == null || ev.isComposing) return;
+  ev.preventDefault(); const nm = el.value.trim(); if (!nm) return;
+  const subs = getSubs(el.dataset.subadd); if (subs.includes(nm)) return toast("이미 있는 소분류예요");
+  undo.pending = { label: "소분류 추가", ops: null }; el.value = ""; run(setSubs(el.dataset.subadd, [...subs, nm]), "추가했어요");
+});
 function closeModal() { $("#modal-root").innerHTML = ""; modal = null; ui.unpaidOpen = false; ui.colorOpen = false; }
 
 function entryModal(entry, isNew) {
@@ -1086,8 +1141,10 @@ document.addEventListener("click", async (ev) => {
     case "yearTab": ui.yearTab = d.k; return render();
     case "ledOwner": ui.ledOwner = d.k; return render();
     case "cardOwner": ui.cardOwner = d.k; return render();
+    case "editSubs": ui.editSubs = ui.editSubs === String(d.i) ? null : String(d.i); return render();
+    case "delSub": { const subs = getSubs(d.i); const x = subs[Number(d.j)]; if (!confirm(`소분류 '${x}'을(를) 지울까요? (기존 기록은 그대로 남아요)`)) return; subs.splice(Number(d.j), 1); return run(setSubs(d.i, subs), "지웠어요"); }
     case "addBank": { const inp = $("input.bank-new"); const nm = (inp && inp.value || "").trim(); if (!nm) return toast("은행 이름을 적어주세요");
-      const list = bankList(); if (list.includes(nm)) return toast("이미 있는 은행이에요"); return run(store.setMaster(["banks"], [...list, nm].sort(ko)), "추가했어요"); }
+      const list = bankList(); if (list.includes(nm)) return toast("이미 있는 은행이에요"); return run(store.setMaster(["banks"], [...list, nm]), "추가했어요"); }
     case "delBank": { const list = bankList(), b = list[Number(d.i)]; if (!b || !confirm(`'${b}'을(를) 은행 목록에서 지울까요?`)) return;
       return run(store.setMaster(["banks"], list.filter((_, i) => i !== Number(d.i))), "지웠어요"); }
     case "assetOwner": ui.assetOwner = d.k; return render();
@@ -1219,7 +1276,7 @@ document.addEventListener("change", async (ev) => {
   if (el.dataset.bank && modal && modal.kind === "account" && el.value === "__new") { // 새 은행: 목록에 추가하고 바로 선택
     const nm = (prompt("추가할 은행 이름을 적어주세요 (예: 케이뱅크)") || "").trim();
     readAccountForm();
-    if (nm) { modal.a.bank = nm; const list = bankList(); if (!list.includes(nm)) await run(store.setMaster(["banks"], [...list, nm].sort(ko))); }
+    if (nm) { modal.a.bank = nm; const list = bankList(); if (!list.includes(nm)) await run(store.setMaster(["banks"], [...list, nm])); }
     else modal.a.bank = modal.a.bank === "__new" ? "" : modal.a.bank;
     redrawing = true; try { $("#modal-root").innerHTML = ""; drawAccountModal(); } finally { redrawing = false; } return;
   }
