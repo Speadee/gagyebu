@@ -27,7 +27,14 @@ const plusDay = (d) => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.ge
 // ── 거래 단위 금액
 // 소비액(통계·예산용) = 결제금액 − 할인       (미지급도 쓴 날 소비로 봄)
 // 출금액(계좌 잔액용) = 결제금액 − 할인 − 미지급 (미지급을 지우면 계좌에서 빠짐)
-export const consume = (e) => n(e.amount) - n(e.discount);
+// 충전식 결제수단(이름에 '(충전)')은 할인 칸에 적은 금액을 빼지 않고 결제금액 전체를 소비로 봐요.
+// (충전해 둔 페이로 낸 돈 → 계좌에서는 안 빠지지만 소비는 맞음. 충전 자체는 '페이머니 충전'으로 리포트에서 빠짐)
+let chargeIds = new Set();
+export function configure(master) {
+  chargeIds = new Set(Object.entries((master && master.methods) || {}).filter(([, m]) => String(m.name || "").includes("(충전)")).map(([id]) => id));
+}
+export const isChargeMethod = (id) => chargeIds.has(id);
+export const consume = (e) => n(e.amount) - (chargeIds.has(e.methodId) ? 0 : n(e.discount));
 export const cashOut = (e) => n(e.amount) - n(e.discount) - n(e.unpaid);
 
 export function entriesOf(S, ym) {
