@@ -223,13 +223,13 @@ export function groupEntries(S, ym, g) {
   for (const e of entriesOf(S, ym)) {
     if (reportExcluded(S.master, e)) continue;
     if (mt.field === "saving") {
-      if (e.type === "expense" && e.section === "saving") out.push({ e, amt: consume(e) });
+      if (e.type === "expense" && e.section === "saving") out.push({ e, amt: n(e.amount) });
       else if (e.type === "transfer" && isSavingsKind(accs[e.toId]) && !isSavingsKind(accs[e.fromId])) out.push({ e, amt: n(e.amount) });
       continue;
     }
     if (e.type !== "expense") continue;
     if ((mt.field === "major" && v.includes(e.major)) || (mt.field === "minor" && v.includes(e.minor)) ||
-        (mt.field === "account" && accs[e.accountId] && v.includes(accs[e.accountId].name)) || (mt.field === "section" && v.includes(e.section))) out.push({ e, amt: consume(e) });
+        (mt.field === "account" && accs[e.accountId] && v.includes(accs[e.accountId].name)) || (mt.field === "section" && v.includes(e.section))) out.push({ e, amt: n(e.amount) });
   }
   return out;
 }
@@ -252,7 +252,7 @@ export function budgetActuals(S, ym) {
   const M = S.master, lines = budgetLines(S, ym), keys = ["common", ...M.members.map((m) => m.id)];
   const accs = M.accounts || {};
   const cands = entriesOf(S, ym).filter((e) => e.type === "expense" || (e.type === "transfer" && isSavingsKind(accs[e.toId]) && !isSavingsKind(accs[e.fromId])));
-  const amtOf = (e) => (e.type === "expense" ? consume(e) : n(e.amount));
+  const amtOf = (e) => n(e.amount); // 예산 실적 = 결제금액 (할인은 빼지 않음)
   const taken = new Set(), byLine = {};
   const groupCands = {};
   for (const g of M.budgetGroups || []) if (g.match && g.match.field !== "none") groupCands[g.id] = groupEntries(S, ym, g).map((x) => x.e);

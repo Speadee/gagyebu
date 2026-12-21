@@ -456,12 +456,13 @@ function entriesFor(kind, yms) {
 }
 const yearYms = (y) => Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, "0")}`);
 const showAttr = (kind, yms, title) => `data-act="showEntries" data-k="${esc(kind)}" data-yms="${yms.join(",")}" data-title="${esc(title)}"`;
-function entriesListModal(title, entries, noTotal = false) {
+function entriesListModal(title, entries, noTotal = false, gross = false) {
+  const amt = (e) => (e.type === "expense" && !gross ? C.consume(e) : Number(e.amount) || 0);
   ui.listOpen = null;
   openModal(`<h3>${esc(title)} <button class="btn sm ghost" data-act="close">닫기</button></h3>
   ${entries.length ? `<table class="tbl"><tbody>${C.sortByDate(entries).map((e) => { const k = C.entryOwnerKey(M(), e); const on = k === "common" ? "공용" : (M().members.find((m) => m.id === k) || {}).name;
-    return `<tr class="click" data-act="editEntry" data-ym="${e.date.slice(0, 7)}" data-id="${e.id}"><td>${esc(e.date)}</td><td>${ownerChip(on)}</td><td>${esc(e.memo || e.minor)}</td><td class="muted">${esc(e.minor || "")}</td><td class="num">${won(e.type === "expense" ? C.consume(e) : e.amount)}</td></tr>`; }).join("")}</tbody></table>
-  <p class="muted" style="margin-top:8px">${entries.length}건${noTotal ? "" : ` · 합계 ${won(entries.reduce((t, e) => t + (e.type === "expense" ? C.consume(e) : Number(e.amount) || 0), 0))}원`} · 줄을 누르면 수정할 수 있어요.</p>` : `<div class="empty">내역이 없어요</div>`}`, true);
+    return `<tr class="click" data-act="editEntry" data-ym="${e.date.slice(0, 7)}" data-id="${e.id}"><td>${esc(e.date)}</td><td>${ownerChip(on)}</td><td>${esc(e.memo || e.minor)}</td><td class="muted">${esc(e.minor || "")}</td><td class="num">${won(amt(e))}${e.discount && e.type === "expense" ? `<div class="muted" style="font-size:11px">할인 ${won(e.discount)}</div>` : ""}</td></tr>`; }).join("")}</tbody></table>
+  <p class="muted" style="margin-top:8px">${entries.length}건${noTotal ? "" : ` · 합계 ${won(entries.reduce((t, e) => t + amt(e), 0))}원`} · 줄을 누르면 수정할 수 있어요.</p>` : `<div class="empty">내역이 없어요</div>`}`, true);
 }
 
 // ───────────────────────── 계좌·적금 ─────────────────────────
@@ -1091,7 +1092,7 @@ document.addEventListener("click", async (ev) => {
       return run(store.setMaster(["banks"], list.filter((_, i) => i !== Number(d.i))), "지웠어요"); }
     case "assetOwner": ui.assetOwner = d.k; return render();
     case "goView": location.hash = "#/" + d.k; return;
-    case "showEntries": return entriesListModal(d.title, entriesFor(d.k, d.yms.split(",")), d.k === "all");
+    case "showEntries": return entriesListModal(d.title, entriesFor(d.k, d.yms.split(",")), d.k === "all", /^(group|method):/.test(d.k));
     case "openUnpaid": return unpaidModal();
     case "history": return historyModal(d.id);
     case "closeSav": return closeSavingsModal(d.id);
@@ -1156,8 +1157,8 @@ document.addEventListener("click", async (ev) => {
     case "clearLink": { if (!confirm("이 항목의 연결을 해제할까요? 같은 이름의 항목은 모든 달에서 해제되고, 실제 금액은 직접 입력으로 바뀌어요.")) return; const id = modal.id; closeModal(); return run(saveLineField(id, "link", ""), "연결을 해제했어요"); }
     case "lineEntries": {
       const A = C.budgetActuals(S, ui.ym);
-      if (d.g) { const g = (M().budgetGroups || []).find((x) => x.id === d.g); return entriesListModal(`${g ? g.name : ""} · 연결 안 된 지출`, A.unlinked[d.g].entries); }
-      const l = C.budgetLines(S, ui.ym).find((x) => x.id === d.id); return entriesListModal(`${l ? l.name : ""} · 연결된 내역`, A.byLine[d.id].entries);
+      if (d.g) { const g = (M().budgetGroups || []).find((x) => x.id === d.g); return entriesListModal(`${g ? g.name : ""} · 연결 안 된 지출`, A.unlinked[d.g].entries, false, true); }
+      const l = C.budgetLines(S, ui.ym).find((x) => x.id === d.id); return entriesListModal(`${l ? l.name : ""} · 연결된 내역`, A.byLine[d.id].entries, false, true);
     }
     case "suggestLinks": {
       const lines = ensureMonthLines(); let n = 0;
